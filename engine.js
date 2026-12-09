@@ -78,8 +78,9 @@ function buildDeck(s) {
       mk(COLORS[rand(4)], 'num', 1 + rand(9)); // pro Chaos-Karte eine Zahl extra
     }
   };
-  one();
-  while (d.length < s.players.length * st.startCards + 40) one();
+  one(); // offizielles Deck: 108 Karten (+ Chaos-Karten)
+  // nur wenn zum Austeilen nicht genug Karten da sind: zweites komplettes Deck
+  while (d.length < s.players.length * st.startCards + 20) one();
   if (st.specials && st.special.w10) { mk(null, 'w10'); mk(COLORS[rand(4)], 'num', 1 + rand(9)); } // genau 1×
   return shuffle(d);
 }
@@ -90,9 +91,8 @@ export function canPlay(s, c) {
   if (s.pending > 0) {
     if (c.t === 'mirror' || c.t === 'shield') return true;
     if (!s.settings.stack) return false;
-    if (c.t === 'w10' || c.t === 'w4') return true;
-    if (c.t === 'd2') return s.pendType === 'd2';
-    return false;
+    // nur gleiche Strafen stapeln: +2 auf +2, +4 auf +4
+    return DRAW_N[c.t] !== undefined && c.t === s.pendType;
   }
   if (!c.c) return true;
   if (c.c === s.color) return true;
@@ -309,7 +309,13 @@ function drawAct(s, p, now) {
     const n = drawCards(s, p, s.pending);
     emit(s, { type: 'draw', id: p.id, n, penalty: true });
     s.pending = 0; s.pendType = null; s.pendFrom = null;
-    startTurn(s, s.turn + s.dir, now); syncOnu(s, now); return null;
+    s.hasDrawn = true;
+    // nach der Strafe darf man noch legen, wenn etwas passt
+    if (p.hand.some(c => canPlay(s, c))) {
+      s.turnEndsAt = now + Math.min(10, s.settings.timer) * 1000;
+      emit(s, { type: 'canPlayDrawn', id: p.id });
+    } else startTurn(s, s.turn + s.dir, now);
+    syncOnu(s, now); return null;
   }
   if (s.hasDrawn) return 'Schon gezogen';
   let n = 0, last = null;

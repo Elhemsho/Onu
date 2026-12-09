@@ -592,7 +592,12 @@ $('#lobby').addEventListener('click', e => {
 });
 $('#lobby').addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.set) { setSetting({ [t.dataset.set]: t.checked }); Snd.play('pop'); }
+  if (t.dataset.set) {
+    const patch = { [t.dataset.set]: t.checked };
+    // Chaos an -> 7-0, Jump-In, Ziehen bis spielbar automatisch mit an
+    if (t.dataset.set === 'specials' && t.checked) Object.assign(patch, { sevenZero: true, jumpIn: true, drawUntil: true });
+    setSetting(patch); Snd.play('pop');
+  }
   else if (t.dataset.sp) { const sp = { ...S.state.settings.special, [t.dataset.sp]: t.checked }; setSetting({ special: sp }); Snd.play('pop'); }
   else if (t.dataset.range) setSetting({ [t.dataset.range]: +t.value });
   else if (t.id === 'lobbyName') { const n = E.clean(t.value); me.name = n; LS.set('name', n); act({ type: 'profile', name: n, avatar: me.avatar }); }
@@ -814,7 +819,8 @@ function openRules() {
   on.push(`Bei 2 Karten auf deinem Zug (oder mit 1 Karte) ONU drücken – sonst können dich andere erwischen (+2).`);
   on.push(st.scoring === 'classic' ? 'Punkte: Sieger der Runde bekommt die Kartenwerte der anderen. Meiste Punkte gewinnt.' : 'Punkte: Jeder bekommt seine Restkarten als Strafpunkte. Wenigste Punkte gewinnt.');
   on.push('Kartenwerte: Zahl = Wert, Aktion/Chaos = 20, Farbwahl/+4 = 50, +10 = 100.');
-  if (st.stack) on.push('+2 auf +2 und +4 auf +2/+4 stapeln: Die Strafe wandert weiter.');
+  if (st.stack) on.push('Stapeln: +2 nur auf +2, +4 nur auf +4. Die Strafe wandert weiter.');
+  on.push('Nach einer Strafe (+2/+4/+10) darfst du noch legen, wenn etwas passt.');
   if (st.sevenZero) on.push('7: Hand mit einem Spieler tauschen. 0: Alle Hände wandern in Spielrichtung weiter.');
   if (st.jumpIn) on.push('Jump-In: Exakt gleiche Karte (Farbe + Wert) jederzeit reinwerfen.');
   if (st.drawUntil) on.push('Ziehen bis spielbar ist an.');
@@ -903,7 +909,7 @@ function runFx(items) {
       case 'zero': toast('Alle Hände wandern weiter!', 2400); Snd.play('special'); break;
       case 'jump': toast(`⚡ Jump-In von ${nm(it.id)}!`, 1800); Snd.play('special'); break;
       case 'timeout': if (it.id === me.id) toast('Zeit abgelaufen!', 1800); break;
-      case 'canPlayDrawn': if (it.id === me.id) toast('Eine gezogene Karte passt – leg sie!', 2200); break;
+      case 'canPlayDrawn': if (it.id === me.id) toast('Du kannst noch eine Karte legen!', 2200); break;
       case 'reshuffle': toast('Ablagestapel wird neu gemischt', 1600); break;
       case 'roundEnd': Snd.play('win'); if (it.final || it.id === me.id) confetti(); break;
       case 'left': toast(`${it.name} hat das Spiel verlassen`, 2200); break;
