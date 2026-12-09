@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   stack: true, sevenZero: false, jumpIn: false, drawUntil: false,
   specials: false,
   special: { mirror: true, shield: true, bomb: true, xray: true, swap: true, steal: true, w10: true },
-  bots: 0,
+  bots: 0, scoring: 'minus',
 };
 
 const DRAW_N = { d2: 2, w4: 4, w10: 10 };
@@ -28,7 +28,7 @@ const BOT_AVATARS = ['🤖', '👾', '🦾', '🛸', '🎲', '🧩', '🪐'];
 
 export const clean = n => String(n || '').replace(/[<>&"]/g, '').trim().slice(0, 16) || 'Spieler';
 export const needsTarget = (c, st) => TARGET_T.has(c.t) || (st.sevenZero && c.t === 'num' && c.v === 7);
-export const points = c => c.t === 'num' ? c.v : (c.c ? 20 : 50);
+export const points = c => c.t === 'num' ? c.v : c.t === 'w10' ? 100 : (c.c ? 20 : 50);
 const rand = n => Math.floor(Math.random() * n);
 const mod = (a, n) => ((a % n) + n) % n;
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -58,6 +58,7 @@ function sanitize(x) {
     timer: n(x?.timer, 5, 60, d.timer), startCards: n(x?.startCards, 3, 20, d.startCards), rounds: n(x?.rounds, 1, 20, d.rounds),
     stack: !!x?.stack, sevenZero: !!x?.sevenZero, jumpIn: !!x?.jumpIn, drawUntil: !!x?.drawUntil,
     specials: !!x?.specials, special: sp, bots: n(x?.bots, 0, 7, 0),
+    scoring: x?.scoring === 'classic' ? 'classic' : 'minus',
   };
 }
 
@@ -72,11 +73,14 @@ function buildDeck(s) {
       for (const t of ['skip', 'rev', 'd2']) { mk(c, t); mk(c, t); }
     }
     for (let k = 0; k < 4; k++) { mk(null, 'wild'); mk(null, 'w4'); }
-    if (st.specials) for (const t of ['mirror', 'shield', 'bomb', 'xray', 'swap', 'steal']) if (st.special[t]) for (const c of COLORS) mk(c, t);
+    if (st.specials) for (const t of ['mirror', 'shield', 'bomb', 'xray', 'swap', 'steal']) if (st.special[t]) for (const c of COLORS) {
+      mk(c, t);
+      mk(COLORS[rand(4)], 'num', 1 + rand(9)); // pro Chaos-Karte eine Zahl extra
+    }
   };
   one();
   while (d.length < s.players.length * st.startCards + 40) one();
-  if (st.specials && st.special.w10) mk(null, 'w10'); // genau 1×
+  if (st.specials && st.special.w10) { mk(null, 'w10'); mk(COLORS[rand(4)], 'num', 1 + rand(9)); } // genau 1×
   return shuffle(d);
 }
 
@@ -172,9 +176,10 @@ function toLobby(s) {
 function finishRound(s, w, now) {
   const list = s.players.map(p => ({ id: p.id, pts: p.hand.reduce((a, c) => a + points(c), 0), left: p.hand.length }));
   const gained = list.reduce((a, r) => a + r.pts, 0);
-  w.score += gained;
+  if (s.settings.scoring === 'classic') w.score += gained;
+  else for (const r of list) s.players.find(p => p.id === r.id).score += r.pts;
   s.phase = s.round >= s.settings.rounds ? 'gameEnd' : 'roundEnd';
-  s.results = { winner: w.id, gained, list };
+  s.results = { winner: w.id, gained, list, mode: s.settings.scoring };
   s.turnEndsAt = 0; s.pending = 0; s.pendType = null; s.pendFrom = null;
   emit(s, { type: 'roundEnd', id: w.id, pts: gained, final: s.phase === 'gameEnd' });
 }
@@ -317,6 +322,7 @@ function drawAct(s, p, now) {
   emit(s, { type: 'draw', id: p.id, n });
   s.hasDrawn = true;
   if (!last || !canPlay(s, last)) startTurn(s, s.turn + s.dir, now);
+  else s.turnEndsAt = Math.max(s.turnEndsAt, now + Math.min(10, s.settings.timer) * 1000);
   syncOnu(s, now);
   return null;
 }
@@ -328,7 +334,12 @@ function timeout(s, now) {
   if (s.hasDrawn || p.hand.some(c => canPlay(s, c))) { startTurn(s, s.turn + s.dir, now); return; }
   const n = drawCards(s, p, 2);
   emit(s, { type: 'draw', id: p.id, n, penalty: true });
-  startTurn(s, s.turn + s.dir, now);
+  s.hasDrawn = true;
+  if (n && p.hand.slice(-n).some(c => canPlay(s, c))) {
+    // gezogene Karte passt -> darf noch legen
+    s.turnEndsAt = now + Math.min(10, s.settings.timer) * 1000;
+    emit(s, { type: 'canPlayDrawn', id: p.id });
+  } else startTurn(s, s.turn + s.dir, now);
   syncOnu(s, now);
 }
 

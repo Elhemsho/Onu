@@ -19,7 +19,7 @@ const store = (st, pre) => ({
 });
 const LS = store(localStorage, 'onu.');
 const SS = store(sessionStorage, 'onu.');
-const AVATARS = ['🦊', '🐼', '🐸', '🐙', '🦁', '🐧', '🐵', '🦄', '🐯', '🐨', '🐻', '🐰', '🐲', '🦉', '🐢', '🦖'];
+const AVATARS = ['🦊', '🐼', '🐸', '🐙', '🦁', '🐧', '🐵', '🐔', '🐯', '🐨', '🐻', '🐰', '🐲', '🦉', '🐢', '🦖'];
 const EMOTES = ['👍', '😂', '😱', '😡', '🔥', '🎉', '😭', '🤡'];
 const THEMES = [['cartoon', 'Cartoon'], ['neon', 'Neon'], ['casino', 'Casino'], ['pixel', 'Pixel']];
 const newId = () => 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
@@ -504,6 +504,7 @@ function renderLobby() {
 
   const row = (b, sm, ctl) => `<div class="row"><div class="rl"><b>${b}</b>${sm ? `<small>${sm}</small>` : ''}</div>${ctl}</div>`;
   const tgl = (k, b, sm) => row(b, sm, `<label class="tgl"><input type="checkbox" data-set="${k}" ${st[k] ? 'checked' : ''} ${dis} aria-label="${esc(b)}"><span></span></label>`);
+  const segS = (k, vals, b, sm) => row(b, sm, `<div class="seg" role="group" aria-label="${esc(b)}">${vals.map(([v, l]) => `<button data-seg="${k}" data-val="${v}" data-str="1" class="${st[k] === v ? 'on' : ''}" ${dis} aria-pressed="${st[k] === v}">${l}</button>`).join('')}</div>`);
   const seg = (k, vals, b, sm) => row(b, sm, `<div class="seg" role="group" aria-label="${esc(b)}">${vals.map(v => `<button data-seg="${k}" data-val="${v}" class="${st[k] === v ? 'on' : ''}" ${dis} aria-pressed="${st[k] === v}">${v}</button>`).join('')}</div>`);
   const specials = st.specials ? `<div class="sub">${Object.entries(E.SPECIALS).map(([k, v]) => {
     const demo = k === 'w10' ? { i: 0, c: null, t: 'w10' } : { i: 0, c: 'b', t: k };
@@ -553,6 +554,7 @@ function renderLobby() {
       ${row('Zugzeit', 'Sekunden pro Zug', `<div class="range-wrap"><input type="range" min="5" max="60" step="1" value="${st.timer}" data-range="timer" ${dis} aria-label="Zugzeit in Sekunden"><output id="timerOut">${st.timer}s</output></div>`)}
       ${seg('startCards', [5, 7, 10, 15], 'Startkarten', 'Mehr Karten = mehr Chaos')}
       ${seg('rounds', [1, 3, 5, 10], 'Runden', 'Punkte werden zusammengezählt')}
+      ${segS('scoring', [['minus', 'Minus'], ['classic', 'Klassisch']], 'Punkte', st.scoring === 'classic' ? 'Sieger bekommt die Restkarten der anderen – meiste Punkte gewinnt' : 'Jeder bekommt seine Restkarten als Strafpunkte – wenigste Punkte gewinnt')}
       ${tgl('stack', '+2 / +4 stapeln', 'Strafen draufpacken und weitergeben')}
       ${tgl('sevenZero', '7-0 Regel', '7 = Hand tauschen, 0 = alle Hände weitergeben')}
       ${tgl('jumpIn', 'Jump-In', 'Exakt gleiche Karte jederzeit reinwerfen')}
@@ -582,7 +584,7 @@ function setSetting(patch) {
 }
 $('#lobby').addEventListener('click', e => {
   const t = e.target;
-  const seg = t.closest('[data-seg]'); if (seg) { setSetting({ [seg.dataset.seg]: +seg.dataset.val }); Snd.play('pop'); return; }
+  const seg = t.closest('[data-seg]'); if (seg) { setSetting({ [seg.dataset.seg]: seg.dataset.str ? seg.dataset.val : +seg.dataset.val }); Snd.play('pop'); return; }
   const stp = t.closest('[data-step]'); if (stp) { const b = Math.max(0, Math.min(7, S.state.settings.bots + +stp.dataset.step)); setSetting({ bots: b }); Snd.play('pop'); return; }
   const k = t.closest('[data-kick]'); if (k) { const p = pl(k.dataset.kick); if (p && confirm(`${p.name} aus der Lobby kicken?`)) act({ type: 'kick', id: p.id }); return; }
   const av = t.closest('[data-av]'); if (av) { me.avatar = av.dataset.av; LS.set('avatar', me.avatar); act({ type: 'profile', name: me.name || getMe()?.name, avatar: me.avatar }); Snd.play('pop'); return; }
@@ -720,14 +722,16 @@ function renderResults() {
   S.resultsFor = key;
   const r = s.results, host = s.hostId === me.id, fin = s.phase === 'gameEnd';
   const rw = pl(r.winner);
-  const ranked = s.players.slice().sort((a, b) => b.score - a.score);
+  const minus = r.mode !== 'classic';
+  const ranked = s.players.slice().sort((a, b) => minus ? a.score - b.score : b.score - a.score);
   const champ = fin ? ranked[0] : rw;
+  const got = id => r.list.find(x => x.id === id)?.pts ?? 0;
   const medal = ['1.', '2.', '3.'];
   openModal(`
     <div class="av big-av">${esc(champ?.avatar || '🏆')}</div>
     <p class="big-title">${fin ? `${esc(champ?.name)} gewinnt!` : `${esc(rw?.name)} gewinnt Runde ${s.round}!`}</p>
-    <p class="set-note">${esc(rw?.name)} bekommt +${r.gained} Punkte aus den Restkarten.</p>
-    <ul class="results">${ranked.map((p, i) => `<li class="${p === champ ? 'win' : ''}"><span class="rk">${medal[i] || (i + 1) + '.'}</span><div class="av">${esc(p.avatar)}</div><span>${esc(p.name)}${p.id === me.id ? ' (Du)' : ''}</span><span class="pts">${p.score}</span></li>`).join('')}</ul>
+    <p class="set-note">${minus ? 'Restkarten = Strafpunkte. Wenigste Punkte gewinnt.' : `${esc(rw?.name)} bekommt +${r.gained} Punkte aus den Restkarten.`}</p>
+    <ul class="results">${ranked.map((p, i) => `<li class="${p === champ ? 'win' : ''}"><span class="rk">${medal[i] || (i + 1) + '.'}</span><div class="av">${esc(p.avatar)}</div><span>${esc(p.name)}${p.id === me.id ? ' (Du)' : ''}${minus && got(p.id) ? ` <small>+${got(p.id)}</small>` : ''}</span><span class="pts">${p.score}</span></li>`).join('')}</ul>
     <div class="modal-actions">
       ${host ? (fin
         ? '<button class="btn btn-big" data-a="again">Nochmal spielen</button><button class="btn btn-alt" data-a="toLobby">Zur Lobby</button>'
@@ -805,8 +809,11 @@ function pickGive(c) {
 function openRules() {
   const st = S.state.settings;
   const on = [];
-  on.push(`Zugzeit: ${st.timer} Sek. Läuft sie ab und du hättest legen können → du setzt aus. Konntest du nicht → +2 Karten.`);
+  on.push(`Zugzeit: ${st.timer} Sek. Läuft sie ab und du hättest legen können → du setzt aus. Konntest du nicht → +2 Karten, passt eine davon, darfst du sie noch legen.`);
+  on.push('Nach dem Ziehen darfst du die gezogene Karte sofort legen, wenn sie passt.');
   on.push(`Bei 2 Karten auf deinem Zug (oder mit 1 Karte) ONU drücken – sonst können dich andere erwischen (+2).`);
+  on.push(st.scoring === 'classic' ? 'Punkte: Sieger der Runde bekommt die Kartenwerte der anderen. Meiste Punkte gewinnt.' : 'Punkte: Jeder bekommt seine Restkarten als Strafpunkte. Wenigste Punkte gewinnt.');
+  on.push('Kartenwerte: Zahl = Wert, Aktion/Chaos = 20, Farbwahl/+4 = 50, +10 = 100.');
   if (st.stack) on.push('+2 auf +2 und +4 auf +2/+4 stapeln: Die Strafe wandert weiter.');
   if (st.sevenZero) on.push('7: Hand mit einem Spieler tauschen. 0: Alle Hände wandern in Spielrichtung weiter.');
   if (st.jumpIn) on.push('Jump-In: Exakt gleiche Karte (Farbe + Wert) jederzeit reinwerfen.');
@@ -896,6 +903,7 @@ function runFx(items) {
       case 'zero': toast('Alle Hände wandern weiter!', 2400); Snd.play('special'); break;
       case 'jump': toast(`⚡ Jump-In von ${nm(it.id)}!`, 1800); Snd.play('special'); break;
       case 'timeout': if (it.id === me.id) toast('Zeit abgelaufen!', 1800); break;
+      case 'canPlayDrawn': if (it.id === me.id) toast('Eine gezogene Karte passt – leg sie!', 2200); break;
       case 'reshuffle': toast('Ablagestapel wird neu gemischt', 1600); break;
       case 'roundEnd': Snd.play('win'); if (it.final || it.id === me.id) confetti(); break;
       case 'left': toast(`${it.name} hat das Spiel verlassen`, 2200); break;
