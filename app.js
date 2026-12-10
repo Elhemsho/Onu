@@ -107,7 +107,7 @@ const I = {
   bomb: '<circle cx="11" cy="14" r="6.5"/><path d="m15.5 9.5 2-2"/><path d="M19 3v2M21 5h-2M17.6 3.6l1 1"/>',
   xray: '<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   swap: '<rect x="3" y="6" width="7" height="10" rx="1.5"/><rect x="14" y="8" width="7" height="10" rx="1.5"/><path d="M8 20h7l-2-2"/><path d="M16 4H9l2 2"/>',
-  steal: '<path d="M6 13V8a6 6 0 0 1 12 0v5"/><path d="M6 13h3.5v6H6zM14.5 13H18v6h-3.5z"/>',
+  steal: '<rect x="4" y="2.5" width="6.5" height="9" rx="1.2"/><rect x="13.5" y="2.5" width="6.5" height="9" rx="1.2"/><path d="M12 13.5v5.5"/><path d="m9 16.5 3 3 3-3"/><path d="M4 17v4h16v-4"/>',
 };
 const svg = (p, cls = '') => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">${p}</svg>`;
 const UI = {
@@ -310,7 +310,7 @@ async function connect(code, create) {
 function hello() { S.net?.send({ k: 'hello', id: me.id, name: me.name, avatar: me.avatar }); }
 
 function leave(silent) {
-  if (!silent && S.state && S.net) { S.leaving = true; LS.set('last', null); act({ type: 'leave' }); }
+  if (!silent && S.state && S.net) { S.leaving = true; act({ type: 'leave' }); }
   const net = S.net;
   clearInterval(S.tickT); clearInterval(S.pingT); clearTimeout(S.helloT);
   Object.assign(S, { net: null, state: null, isHost: false, code: null, tickT: null, pingT: null });
@@ -402,9 +402,11 @@ function hostHello(m) {
     if (q) { q.id = m.id; p = q; if (s.pendFrom === q.id) s.pendFrom = m.id; }
   }
   if (!p) {
-    if (s.phase !== 'lobby') return err('Das Spiel läuft bereits');
-    if (s.players.length >= E.MAX_PLAYERS) return err('Die Lobby ist voll (8/8)');
-    p = E.mkPlayer(m); s.players.push(p);
+    if (s.phase !== 'lobby') { const e = E.joinGame(s, m, Date.now()); if (e) return err(e); p = pl(m.id); }
+    else {
+      if (s.players.length >= E.MAX_PLAYERS) return err('Die Lobby ist voll (8/8)');
+      p = E.mkPlayer(m); s.players.push(p);
+    }
   }
   S.seen[m.id] = Date.now();
   E.setConn(s, p.id, true, Date.now());
@@ -435,12 +437,12 @@ function hostTick() {
 function runBots(now) {
   const s = S.state; if (s.phase !== 'playing') return;
   const cur = E.current(s);
-  const key = s.turnId + ':' + s.hasDrawn;
-  if (cur.bot && S.botPlan !== key) {
+  const key = s.turnId + ':' + s.hasDrawn + ':' + cur.hand.length;
+  if (cur.bot && !s.autoDraw && S.botPlan !== key) {
     S.botPlan = key;
     setTimeout(() => {
       const t = S.state;
-      if (!S.isHost || !t || t.phase !== 'playing' || t.turnId + ':' + t.hasDrawn !== key) return;
+      if (!S.isHost || !t || t.phase !== 'playing' || t.autoDraw || t.turnId + ':' + t.hasDrawn + ':' + E.current(t).hand.length !== key) return;
       const b = E.current(t);
       for (const a of E.botActions(t, b)) { if (E.apply(t, b.id, a, Date.now())) break; }
       commit();
@@ -555,7 +557,7 @@ function renderLobby() {
       ${seg('startCards', [5, 7, 10, 15], 'Startkarten', 'Mehr Karten = mehr Chaos')}
       ${seg('rounds', [1, 3, 5, 10], 'Runden', 'Punkte werden zusammengezählt')}
       ${segS('scoring', [['minus', 'Minus'], ['classic', 'Klassisch']], 'Punkte', st.scoring === 'classic' ? 'Sieger bekommt die Restkarten der anderen – meiste Punkte gewinnt' : 'Jeder bekommt seine Restkarten als Strafpunkte – wenigste Punkte gewinnt')}
-      ${tgl('stack', '+2 / +4 stapeln', 'Strafen draufpacken und weitergeben')}
+      ${tgl('stackMix', '+2 und +4 mischen', '+2 auf +4 und +4 auf +2 erlaubt (gleiche geht immer)')}
       ${tgl('sevenZero', '7-0 Regel', '7 = Hand tauschen, 0 = alle Hände weitergeben')}
       ${tgl('jumpIn', 'Jump-In', 'Exakt gleiche Karte jederzeit reinwerfen')}
       ${tgl('drawUntil', 'Ziehen bis spielbar', 'So lange ziehen, bis eine Karte passt')}
@@ -595,7 +597,9 @@ $('#lobby').addEventListener('change', e => {
   if (t.dataset.set) {
     const patch = { [t.dataset.set]: t.checked };
     // Chaos an -> 7-0, Jump-In, Ziehen bis spielbar automatisch mit an
-    if (t.dataset.set === 'specials' && t.checked) Object.assign(patch, { sevenZero: true, jumpIn: true, drawUntil: true });
+    const keys = ['stackMix', 'sevenZero', 'jumpIn', 'drawUntil'], st = S.state.settings;
+    if (t.dataset.set === 'specials' && t.checked) { patch.preChaos = Object.fromEntries(keys.map(k => [k, st[k]])); keys.forEach(k => { patch[k] = true; }); }
+    else if (t.dataset.set === 'specials' && st.preChaos) { Object.assign(patch, st.preChaos); patch.preChaos = null; }
     setSetting(patch); Snd.play('pop');
   }
   else if (t.dataset.sp) { const sp = { ...S.state.settings.special, [t.dataset.sp]: t.checked }; setSetting({ special: sp }); Snd.play('pop'); }
@@ -622,7 +626,7 @@ function ensureGameSkeleton() {
   <div class="mezone" id="mezone"><div class="mebar" id="mebar"></div><div class="hand" id="hand"></div></div>`;
   $('#game').addEventListener('click', e => {
     const c = e.target.closest('#hand .card'); if (c) { onCardClick(+c.dataset.id, c); return; }
-    const ct = e.target.closest('[data-catch]'); if (ct) { act({ type: 'catch', target: ct.dataset.catch }); return; }
+    const ct = e.target.closest('[data-catch]'); if (ct) { if (Date.now() - (S.catchAt || 0) < 1000) return; S.catchAt = Date.now(); act({ type: 'catch', target: ct.dataset.catch }); return; }
     const em = e.target.closest('[data-emote]'); if (em) { sendEmote(em.dataset.emote); return; }
     const a = e.target.closest('[data-a]'); if (a) onAction(a.dataset.a, a);
   });
@@ -668,8 +672,8 @@ function renderGame() {
 
   // Mitte
   const d = s.discard, top = d[d.length - 1];
-  const canDraw = myTurn && (s.pending > 0 || !s.hasDrawn);
-  const dl = myTurn ? (s.pending ? `+${s.pending} ziehen` : (s.hasDrawn ? 'gezogen' : 'Ziehen')) : `${s.draw.length}`;
+  const canDraw = myTurn && !s.autoDraw && (s.pending > 0 || !s.hasDrawn);
+  const dl = myTurn ? (s.autoDraw ? 'ziehe…' : s.pending ? `+${s.pending} ziehen` : (s.hasDrawn ? 'gezogen' : 'Ziehen')) : `${s.draw.length}`;
   $('#center').innerHTML = `
     <div class="dir ${s.dir < 0 ? 'ccw' : ''}" aria-hidden="true"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46"/></svg></div>
     <button class="deck ${canDraw ? 'can' : ''}" data-a="draw" aria-label="Karte ziehen" ${canDraw ? '' : 'tabindex="-1"'}>${backHTML()}${backHTML()}${backHTML()}<span class="dlabel">${dl}</span></button>
@@ -681,12 +685,12 @@ function renderGame() {
 
   // Ich
   const canOnu = E.canCallOnu(s, mp);
-  const hint = myTurn ? (s.pending ? `+${s.pending}! Kontern oder ziehen` : (s.hasDrawn ? 'Gezogene Karte legen oder passen' : 'Du bist dran!')) : '';
+  const hint = myTurn ? (s.autoDraw ? 'Ziehe, bis eine passt…' : s.pending ? `+${s.pending}! Kontern oder ziehen` : (s.hasDrawn ? 'Karte legen oder passen' : 'Du bist dran!')) : '';
   $('#mebar').innerHTML = `
     ${hint ? `<div class="myturn-hint">${hint}</div>` : ''}
     <div class="av">${esc(mp.avatar)}</div>
     <div class="info"><b>${esc(mp.name)} · ${mp.hand.length} ${mp.hand.length === 1 ? 'Karte' : 'Karten'}</b><div class="tbar"><i id="mytbar" style="width:0%"></i></div></div>
-    ${myTurn && s.hasDrawn && !s.pending ? '<button class="btn btn-sm btn-alt" data-a="pass">Passen</button>' : ''}
+    ${myTurn && s.hasDrawn && !s.pending && !s.autoDraw ? '<button class="btn btn-sm btn-alt" data-a="pass">Passen</button>' : ''}
     <div style="position:relative"><button class="icon-btn" data-a="emote" aria-label="Emote senden" style="font-size:22px">😀</button>
       ${S.emoteOpen ? `<div class="emote-pop">${EMOTES.map(x => `<button data-emote="${x}" aria-label="Emote ${x}">${x}</button>`).join('')}</div>` : ''}</div>
     <button class="btn onu-btn ${canOnu ? 'hot' : ''} ${mp.onu && mp.hand.length <= 2 && mp.hand.length ? 'done' : ''}" data-a="onu" ${canOnu ? '' : 'disabled'}>${mp.onu && mp.hand.length <= 2 && mp.hand.length ? 'ONU ✓' : 'ONU!'}</button>`;
@@ -767,6 +771,7 @@ async function onAction(a, el) {
     case 'draw': {
       const s = S.state, mp = getMe();
       if (s.phase !== 'playing' || E.current(s) !== mp) { toast('Warte, bis du dran bist'); Snd.play('error'); break; }
+      if (s.autoDraw) break;
       act({ type: 'draw' }); break;
     }
     case 'pass': act({ type: 'pass' }); break;
@@ -802,7 +807,7 @@ function pickColor() {
 }
 function pickTarget(c) {
   const s = S.state;
-  const title = { xray: 'Wessen Hand röntgen?', swap: 'Mit wem eine Karte tauschen?', steal: 'Wen beklauen?' }[c.t] || 'Mit wem die Hand tauschen?';
+  const title = { xray: 'Wessen Hand röntgen?', swap: 'Mit wem eine Karte tauschen?', steal: 'Von wem musst du 2 Karten nehmen?' }[c.t] || 'Mit wem die Hand tauschen?';
   const opps = s.players.filter(p => p.id !== me.id);
   return ask(`<h2>${title}</h2><div class="target-pick">${opps.map(p => `<button data-v="${esc(p.id)}" data-str="1"><div class="av">${esc(p.avatar)}</div>${esc(p.name)}<small>${p.hand.length} Karten</small></button>`).join('')}</div><button class="btn btn-alt btn-sm" style="margin-top:14px" data-v="">Abbrechen</button>`, 'pick');
 }
@@ -819,7 +824,8 @@ function openRules() {
   on.push(`Bei 2 Karten auf deinem Zug (oder mit 1 Karte) ONU drücken – sonst können dich andere erwischen (+2).`);
   on.push(st.scoring === 'classic' ? 'Punkte: Sieger der Runde bekommt die Kartenwerte der anderen. Meiste Punkte gewinnt.' : 'Punkte: Jeder bekommt seine Restkarten als Strafpunkte. Wenigste Punkte gewinnt.');
   on.push('Kartenwerte: Zahl = Wert, Aktion/Chaos = 20, Farbwahl/+4 = 50, +10 = 100.');
-  if (st.stack) on.push('Stapeln: +2 nur auf +2, +4 nur auf +4. Die Strafe wandert weiter.');
+  on.push(st.stackMix ? 'Stapeln: +2 und +4 dürfen gemischt gestapelt werden.' : 'Stapeln: +2 auf +2 und +4 auf +4. Gemischt geht nicht.');
+  on.push('Erwischen geht ab 1 Sek nach der vorletzten Karte – bis der nächste Spieler seinen Zug beendet hat.');
   on.push('Nach einer Strafe (+2/+4/+10) darfst du noch legen, wenn etwas passt.');
   if (st.sevenZero) on.push('7: Hand mit einem Spieler tauschen. 0: Alle Hände wandern in Spielrichtung weiter.');
   if (st.jumpIn) on.push('Jump-In: Exakt gleiche Karte (Farbe + Wert) jederzeit reinwerfen.');
@@ -904,7 +910,8 @@ function runFx(items) {
         else toast(`👁️ ${nm(it.id)} röntgt ${it.target === me.id ? 'dich' : pname(it.target)}!`, 2200);
         break;
       case 'swap': toast(`🔄 ${nm(it.id)} ${it.id === me.id ? 'tauschst' : 'tauscht'} eine Karte mit ${it.target === me.id ? 'dir' : pname(it.target)}`, 2400); break;
-      case 'steal': toast(`🧲 ${nm(it.id)} ${it.id === me.id ? 'klaust' : 'klaut'} ${it.target === me.id ? 'dir' : pname(it.target)} eine Karte!`, 2400); break;
+      case 'steal': toast(`😬 Gier! ${nm(it.id)} ${it.id === me.id ? 'musst' : 'muss'} ${it.n || 2} Karten von ${it.target === me.id ? 'dir' : pname(it.target)} nehmen`, 2600); break;
+      case 'joined': toast(`${it.name} ist dem Spiel beigetreten`, 2200); break;
       case 'seven': toast(`${nm(it.id)} ${it.id === me.id ? 'tauschst' : 'tauscht'} die Hand mit ${it.target === me.id ? 'dir' : pname(it.target)}!`, 2600); Snd.play('special'); break;
       case 'zero': toast('Alle Hände wandern weiter!', 2400); Snd.play('special'); break;
       case 'jump': toast(`⚡ Jump-In von ${nm(it.id)}!`, 1800); Snd.play('special'); break;

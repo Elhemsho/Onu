@@ -9,16 +9,16 @@ export const SPECIALS = {
   bomb:   { name: 'Bombe', desc: 'Alle anderen ziehen 1 Karte.' },
   xray:   { name: 'Röntgen', desc: 'Wähle einen Gegner und sieh 3 Sek. seine Hand.' },
   swap:   { name: 'Tausch', desc: 'Gib eine deiner Karten ab und nimm eine zufällige vom Gegner.' },
-  steal:  { name: 'Klau', desc: 'Nimm eine zufällige Karte von einem Gegner.' },
+  steal:  { name: 'Gier', desc: 'Du musst 2 zufällige Karten von einem Gegner nehmen – meist schlecht für dich, gut für ihn.' },
   w10:    { name: '+10', desc: 'Nur 1× im Deck. Farbe wählen, der Nächste zieht 10.' },
 };
 
 export const DEFAULT_SETTINGS = {
   timer: 15, startCards: 7, rounds: 1,
-  stack: true, sevenZero: false, jumpIn: false, drawUntil: false,
+  stackMix: false, sevenZero: false, jumpIn: false, drawUntil: false,
   specials: false,
   special: { mirror: true, shield: true, bomb: true, xray: true, swap: true, steal: true, w10: true },
-  bots: 0, scoring: 'minus',
+  bots: 0, scoring: 'minus', preChaos: null,
 };
 
 const DRAW_N = { d2: 2, w4: 4, w10: 10 };
@@ -56,9 +56,10 @@ function sanitize(x) {
   for (const k of Object.keys(d.special)) sp[k] = x?.special ? !!x.special[k] : d.special[k];
   return {
     timer: n(x?.timer, 5, 60, d.timer), startCards: n(x?.startCards, 3, 20, d.startCards), rounds: n(x?.rounds, 1, 20, d.rounds),
-    stack: !!x?.stack, sevenZero: !!x?.sevenZero, jumpIn: !!x?.jumpIn, drawUntil: !!x?.drawUntil,
+    stackMix: !!x?.stackMix, sevenZero: !!x?.sevenZero, jumpIn: !!x?.jumpIn, drawUntil: !!x?.drawUntil,
     specials: !!x?.specials, special: sp, bots: n(x?.bots, 0, 7, 0),
     scoring: x?.scoring === 'classic' ? 'classic' : 'minus',
+    preChaos: x?.preChaos ? { stackMix: !!x.preChaos.stackMix, sevenZero: !!x.preChaos.sevenZero, jumpIn: !!x.preChaos.jumpIn, drawUntil: !!x.preChaos.drawUntil } : null,
   };
 }
 
@@ -90,9 +91,9 @@ export function canPlay(s, c) {
   const top = s.discard[s.discard.length - 1];
   if (s.pending > 0) {
     if (c.t === 'mirror' || c.t === 'shield') return true;
-    if (!s.settings.stack) return false;
-    // nur gleiche Strafen stapeln: +2 auf +2, +4 auf +4
-    return DRAW_N[c.t] !== undefined && c.t === s.pendType;
+    if (DRAW_N[c.t] === undefined) return false;
+    // gleiche Strafe geht immer (+2 auf +2, +4 auf +4), gemischt nur mit Einstellung
+    return c.t === s.pendType || s.settings.stackMix;
   }
   if (!c.c) return true;
   if (c.c === s.color) return true;
@@ -123,14 +124,14 @@ function drawCards(s, p, n) {
 
 function syncOnu(s, now) {
   for (const p of s.players) {
-    if (p.hand.length === 1) { if (!p.oneAt) p.oneAt = now; }
-    else { p.oneAt = 0; if (p.hand.length >= 3 || !p.hand.length) p.onu = false; }
+    if (p.hand.length === 1) { if (!p.oneAt) { p.oneAt = now; p.oneTurn = s.turnId; } }
+    else { p.oneAt = 0; p.oneTurn = 0; if (p.hand.length >= 3 || !p.hand.length) p.onu = false; }
   }
 }
 
 function startTurn(s, idx, now) {
   s.turn = mod(idx, s.players.length);
-  s.hasDrawn = false; s.turnId++;
+  s.hasDrawn = false; s.turnId++; s.autoDraw = 0; s.autoCount = 0;
   const p = s.players[s.turn];
   const secs = (p.conn || p.bot) ? s.settings.timer : Math.min(4, s.settings.timer);
   s.turnEndsAt = now + secs * 1000;
@@ -292,9 +293,10 @@ function play(s, p, a, now) {
       next(); break;
     case 'steal':
       if (target && target.hand.length) {
-        p.hand.push(target.hand.splice(rand(target.hand.length), 1)[0]);
+        let k = 0;
+        for (; k < 2 && target.hand.length; k++) p.hand.push(target.hand.splice(rand(target.hand.length), 1)[0]);
         p.onu = false;
-        emit(s, { type: 'steal', id: p.id, target: target.id });
+        emit(s, { type: 'steal', id: p.id, target: target.id, n: k });
       }
       next(); break;
     default: next();
@@ -303,34 +305,43 @@ function play(s, p, a, now) {
   return null;
 }
 
+// nach jedem Ziehen: passt etwas -> darf noch legen, sonst nächster
+function afterDraw(s, p, now) {
+  s.hasDrawn = true;
+  if (p.hand.some(c => canPlay(s, c))) {
+    s.turnEndsAt = Math.max(s.turnEndsAt, now + Math.min(10, s.settings.timer) * 1000);
+    emit(s, { type: 'canPlayDrawn', id: p.id });
+  } else startTurn(s, s.turn + s.dir, now);
+}
+
 function drawAct(s, p, now) {
   if (s.phase !== 'playing' || !p || current(s) !== p) return 'Nicht dein Zug';
+  if (s.autoDraw) return 'Ziehe schon…';
   if (s.pending) {
     const n = drawCards(s, p, s.pending);
     emit(s, { type: 'draw', id: p.id, n, penalty: true });
     s.pending = 0; s.pendType = null; s.pendFrom = null;
-    s.hasDrawn = true;
-    // nach der Strafe darf man noch legen, wenn etwas passt
-    if (p.hand.some(c => canPlay(s, c))) {
-      s.turnEndsAt = now + Math.min(10, s.settings.timer) * 1000;
-      emit(s, { type: 'canPlayDrawn', id: p.id });
-    } else startTurn(s, s.turn + s.dir, now);
-    syncOnu(s, now); return null;
+    afterDraw(s, p, now); syncOnu(s, now); return null;
   }
   if (s.hasDrawn) return 'Schon gezogen';
-  let n = 0, last = null;
-  const max = s.settings.drawUntil ? 40 : 1;
-  for (let k = 0; k < max; k++) {
-    if (!drawCards(s, p, 1)) break;
-    n++; last = p.hand[p.hand.length - 1];
-    if (canPlay(s, last)) break;
-  }
-  emit(s, { type: 'draw', id: p.id, n });
-  s.hasDrawn = true;
-  if (!last || !canPlay(s, last)) startTurn(s, s.turn + s.dir, now);
-  else s.turnEndsAt = Math.max(s.turnEndsAt, now + Math.min(10, s.settings.timer) * 1000);
+  const n = drawCards(s, p, 1);
+  if (n) emit(s, { type: 'draw', id: p.id, n });
+  if (n && s.settings.drawUntil && !p.hand.some(c => canPlay(s, c))) {
+    // Ziehen bis spielbar: Karte für Karte über tick()
+    s.hasDrawn = true; s.autoDraw = now + 450; s.autoCount = 1;
+    s.turnEndsAt = Math.max(s.turnEndsAt, now + 5000);
+  } else afterDraw(s, p, now);
   syncOnu(s, now);
   return null;
+}
+
+function autoDrawStep(s, now) {
+  const p = current(s);
+  const k = drawCards(s, p, 1);
+  if (k) emit(s, { type: 'draw', id: p.id, n: 1 });
+  if (!k || p.hand.some(c => canPlay(s, c)) || ++s.autoCount >= 40) { s.autoDraw = 0; s.autoCount = 0; afterDraw(s, p, now); }
+  else { s.autoDraw = now + 450; s.turnEndsAt = Math.max(s.turnEndsAt, now + 5000); }
+  syncOnu(s, now);
 }
 
 function timeout(s, now) {
@@ -340,20 +351,28 @@ function timeout(s, now) {
   if (s.hasDrawn || p.hand.some(c => canPlay(s, c))) { startTurn(s, s.turn + s.dir, now); return; }
   const n = drawCards(s, p, 2);
   emit(s, { type: 'draw', id: p.id, n, penalty: true });
-  s.hasDrawn = true;
-  if (n && p.hand.slice(-n).some(c => canPlay(s, c))) {
-    // gezogene Karte passt -> darf noch legen
-    s.turnEndsAt = now + Math.min(10, s.settings.timer) * 1000;
-    emit(s, { type: 'canPlayDrawn', id: p.id });
-  } else startTurn(s, s.turn + s.dir, now);
+  afterDraw(s, p, now);
   syncOnu(s, now);
+}
+
+// Mitspieler kommt in laufendes Spiel (z.B. nach Verlassen)
+export function joinGame(s, m, now) {
+  if (s.players.length >= MAX_PLAYERS) return 'Die Lobby ist voll (8/8)';
+  const p = mkPlayer(m);
+  if (s.phase === 'playing' || s.phase === 'dealing') drawCards(s, p, s.settings.startCards);
+  if (s.settings.scoring !== 'classic') p.score = Math.max(0, ...s.players.map(x => x.score));
+  s.players.push(p);
+  emit(s, { type: 'joined', id: p.id, name: p.name });
+  syncOnu(s, now);
+  return null;
 }
 
 export function canCallOnu(s, p) {
   if (!p || s.phase !== 'playing' || p.onu) return false;
   return p.hand.length === 1 || (p.hand.length === 2 && current(s) === p);
 }
-export const catchable = (s, p, now) => s.phase === 'playing' && p.hand.length === 1 && !p.onu && p.oneAt && now - p.oneAt > 1000;
+// erwischbar: ab 1 Sek nach der vorletzten Karte, bis der Nächste seinen Zug beendet hat
+export const catchable = (s, p, now) => s.phase === 'playing' && p.hand.length === 1 && !p.onu && p.oneAt && now - p.oneAt > 1000 && p.oneTurn === s.turnId;
 
 export function apply(s, from, a, now) {
   const p = s.players.find(x => x.id === from);
@@ -389,14 +408,17 @@ export function apply(s, from, a, now) {
     case 'play': return play(s, p, a, now);
     case 'draw': return drawAct(s, p, now);
     case 'pass':
-      if (s.phase !== 'playing' || current(s) !== p || !s.hasDrawn) return 'Nicht möglich';
+      if (s.phase !== 'playing' || current(s) !== p || !s.hasDrawn || s.autoDraw) return 'Nicht möglich';
       startTurn(s, s.turn + s.dir, now); return null;
     case 'onu':
       if (!canCallOnu(s, p)) return 'Jetzt nicht';
       p.onu = true; emit(s, { type: 'onu', id: p.id }); return null;
     case 'catch': {
       const t = s.players.find(x => x.id === a.target);
-      if (!p || !t || t === p || !catchable(s, t, now)) return 'Zu spät';
+      if (!p || !t || t === p) return 'Nicht möglich';
+      if (now - (p.lastCatch || 0) < 1000) return 'Nicht so schnell!';
+      p.lastCatch = now;
+      if (!catchable(s, t, now)) return 'Zu spät';
       drawCards(s, t, 2); syncOnu(s, now);
       emit(s, { type: 'catch', id: p.id, target: t.id });
       return null;
@@ -407,7 +429,8 @@ export function apply(s, from, a, now) {
 
 export function tick(s, now) {
   if (s.phase === 'dealing' && now >= s.dealUntil) { s.phase = 'playing'; startTurn(s, s.turn, now); return true; }
-  if (s.phase === 'playing' && s.turnEndsAt && now >= s.turnEndsAt) { timeout(s, now); return true; }
+  if (s.phase === 'playing' && s.autoDraw && now >= s.autoDraw) { autoDrawStep(s, now); return true; }
+  if (s.phase === 'playing' && s.turnEndsAt && now >= s.turnEndsAt && !s.autoDraw) { timeout(s, now); return true; }
   return false;
 }
 
@@ -427,6 +450,7 @@ export function botActions(s, bot) {
     else if (c.t === 'wild') v = 2;
     else if (c.t === 'w4' || c.t === 'w10') v = nxt.hand.length <= 2 ? 45 : 3;
     else if (c.t === 'mirror' || c.t === 'shield') v = 1;
+    else if (c.t === 'steal') v = 0;
     else v = 14;
     if (c.c) v += cnt[c.c] * 2;
     return v + Math.random() * 3;
