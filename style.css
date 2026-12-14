@@ -290,7 +290,7 @@ button{font:inherit;color:inherit}
 
 /* ================= KARTEN ================= */
 .card{--cc:var(--wild);--u:calc(var(--cw,80px) / 100);width:var(--cw,80px);aspect-ratio:5/7.2;position:relative;font-size:calc(var(--cw,80px) / 100);display:flex;align-items:center;justify-content:center;user-select:none;flex-shrink:0;background:var(--cc);overflow:visible}
-.c-r{--cc:var(--r)} .c-y{--cc:var(--y)} .c-g{--cc:var(--g)} .c-b{--cc:var(--b)} .c-w{--cc:var(--wild)}
+.c-r{--cc:var(--r)} .c-y{--cc:var(--y)} .c-g{--cc:var(--g)} .c-b{--cc:var(--b)} .c-w{--cc:var(--wild)} .c-k{--cc:var(--wild)}
 .card .mid{position:relative;display:flex;align-items:center;justify-content:center;z-index:1}
 .card .sym{position:relative;z-index:2;line-height:1;display:flex;align-items:center;justify-content:center}
 .card .sym svg{width:calc(var(--cw,80px)*.52);height:calc(var(--cw,80px)*.52);fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
@@ -441,3 +441,6 @@ body.ingame #toasts{top:auto;bottom:calc(var(--toast-b,250px))}
 [data-theme=pixel] .more-btn{border-radius:0}
 .hand.expanded{flex-wrap:wrap;height:auto;max-height:46dvh;overflow-y:auto;align-content:flex-start;gap:10px 8px;padding-top:20px}
 .hand.expanded .card,.hand.expanded .more-btn{margin-left:0}
+
+[data-theme=casino] .c-k .sym,[data-theme=casino] .c-k .cn,[data-theme=casino] .c-k .lb{color:#1a1a1a}
+[data-theme=neon] .c-k .sym svg{filter:drop-shadow(0 0 4px #fff)}

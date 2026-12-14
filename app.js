@@ -132,9 +132,9 @@ function cardHTML(c, cls = '') {
     default: sym = svg(I[c.t]); cn = svg(I[c.t]); if (SPECIAL_T.has(c.t)) lb = E.SPECIALS[c.t].name;
   }
   const ul = c.t === 'num' && (c.v === 6 || c.v === 9) ? ' ul' : '';
-  const quad = !c.c ? '<div class="quad"><i></i><i></i><i></i><i></i></div>' : '';
+  const quad = !c.c && c.t !== 'shield' ? '<div class="quad"><i></i><i></i><i></i><i></i></div>' : '';
   const aria = cardName(c);
-  return `<div class="card c-${c.c || 'w'} t-${c.t}${ul} ${cls}" data-id="${c.i}" role="img" aria-label="${esc(aria)}"><span class="cn tl">${cn}</span><div class="mid">${quad}<span class="sym">${sym}</span></div>${lb ? `<span class="lb">${lb}</span>` : `<span class="cn br">${cn}</span>`}</div>`;
+  return `<div class="card c-${c.c || (c.t === 'shield' ? 'k' : 'w')} t-${c.t}${ul} ${cls}" data-id="${c.i}" role="img" aria-label="${esc(aria)}"><span class="cn tl">${cn}</span><div class="mid">${quad}<span class="sym">${sym}</span></div>${lb ? `<span class="lb">${lb}</span>` : `<span class="cn br">${cn}</span>`}</div>`;
 }
 const backHTML = (cls = '') => `<div class="card back ${cls}"><span class="lbtxt">ONU</span></div>`;
 function cardName(c) {
@@ -509,7 +509,7 @@ function renderLobby() {
   const segS = (k, vals, b, sm) => row(b, sm, `<div class="seg" role="group" aria-label="${esc(b)}">${vals.map(([v, l]) => `<button data-seg="${k}" data-val="${v}" data-str="1" class="${st[k] === v ? 'on' : ''}" ${dis} aria-pressed="${st[k] === v}">${l}</button>`).join('')}</div>`);
   const seg = (k, vals, b, sm) => row(b, sm, `<div class="seg" role="group" aria-label="${esc(b)}">${vals.map(v => `<button data-seg="${k}" data-val="${v}" class="${st[k] === v ? 'on' : ''}" ${dis} aria-pressed="${st[k] === v}">${v}</button>`).join('')}</div>`);
   const specials = st.specials ? `<div class="sub">${Object.entries(E.SPECIALS).map(([k, v]) => {
-    const demo = k === 'w10' ? { i: 0, c: null, t: 'w10' } : { i: 0, c: 'b', t: k };
+    const demo = k === 'w10' || k === 'shield' ? { i: 0, c: null, t: k } : { i: 0, c: 'b', t: k };
     return `<div class="row">${cardHTML(demo, 'mini')}<div class="rl"><b>${v.name}</b><small>${v.desc}</small></div><label class="tgl"><input type="checkbox" data-sp="${k}" ${st.special[k] ? 'checked' : ''} ${dis} aria-label="${esc(v.name)}"><span></span></label></div>`;
   }).join('')}</div>` : '';
   const total = s.players.length + botPrev;
@@ -685,7 +685,7 @@ function renderGame() {
 
   // Ich
   const canOnu = E.canCallOnu(s, mp);
-  const hint = myTurn ? (s.autoDraw ? 'Ziehe, bis eine passt…' : s.pending ? `+${s.pending}! Kontern oder ziehen` : (s.hasDrawn ? 'Karte legen oder passen' : 'Du bist dran!')) : '';
+  const hint = myTurn ? (s.autoDraw ? 'Ziehe, bis eine passt…' : s.pending ? `+${s.pending}! Kontern oder ziehen` : (s.hasDrawn ? 'Karte legen oder passen' : s.afterPenalty ? 'Jetzt legen oder ziehen' : 'Du bist dran!')) : '';
   $('#mebar').innerHTML = `
     ${hint ? `<div class="myturn-hint">${hint}</div>` : ''}
     <div class="av">${esc(mp.avatar)}</div>
@@ -815,7 +815,8 @@ async function onCardClick(id, el) {
   const a = { type: 'play', card: id };
   const last = mp.hand.length === 1;
   const rect = el.getBoundingClientRect();
-  if (!c.c) { a.color = await pickColor(); if (!a.color) return; }
+  if (jump) a.top = s.discard[s.discard.length - 1].i;
+  if (!c.c && c.t !== 'shield') { a.color = await pickColor(); if (!a.color) return; }
   if (E.needsTarget(c, s.settings) && !last) { a.target = await pickTarget(c); if (!a.target) return; }
   if (c.t === 'swap' && !last) { a.give = await pickGive(c); if (a.give == null) return; }
   S.flyFrom = { id, rect };
@@ -838,14 +839,16 @@ function pickGive(c) {
 function openRules() {
   const st = S.state.settings;
   const on = [];
-  on.push(`Zugzeit: ${st.timer} Sek. Läuft sie ab und du hättest legen können → du setzt aus. Konntest du nicht → +2 Karten, passt eine davon, darfst du sie noch legen.`);
+  on.push(`Zugzeit: ${st.timer} Sek. Läuft sie ab und du hättest legen können → du setzt aus.`);
   on.push('Nach dem Ziehen darfst du die gezogene Karte sofort legen, wenn sie passt.');
   on.push(`Bei 2 Karten auf deinem Zug (oder mit 1 Karte) ONU drücken – sonst können dich andere erwischen (+2).`);
   on.push(st.scoring === 'classic' ? 'Punkte: Sieger der Runde bekommt die Kartenwerte der anderen. Meiste Punkte gewinnt.' : 'Punkte: Jeder bekommt seine Restkarten als Strafpunkte. Wenigste Punkte gewinnt.');
   on.push('Kartenwerte: Zahl = Wert, Aktion/Chaos = 20, Farbwahl/+4 = 50, +10 = 100.');
   on.push(st.stackMix ? 'Stapeln: +2 und +4 dürfen gemischt gestapelt werden.' : 'Stapeln: +2 auf +2 und +4 auf +4. Gemischt geht nicht.');
   on.push('Erwischen geht ab 1 Sek nach der vorletzten Karte – bis der nächste Spieler seinen Zug beendet hat.');
-  on.push('Nach einer Strafe (+2/+4/+10) darfst du noch legen, wenn etwas passt.');
+  on.push('Nach einer Strafe (+2/+4/+10) beginnt dein Zug: legen, oder normal ziehen wenn nichts passt.');
+  on.push(st.drawUntil ? 'Zeit abgelaufen und nichts passt: 2 Strafkarten – passt dann noch nichts, wird weitergezogen bis etwas passt.' : 'Zeit abgelaufen und nichts passt: 2 Karten statt 1 – passt eine, darfst du sie legen.');
+  if (st.jumpIn) on.push('Jump-In geht nur, bis der nächste Spieler eine Karte gelegt hat.');
   if (st.sevenZero) on.push('7: Hand mit einem Spieler tauschen. 0: Alle Hände wandern in Spielrichtung weiter.');
   if (st.jumpIn) on.push('Jump-In: Exakt gleiche Karte (Farbe + Wert) jederzeit reinwerfen.');
   if (st.drawUntil) on.push('Ziehen bis spielbar ist an.');
@@ -901,7 +904,7 @@ function runFx(items) {
         if (it.card.t in { d2: 1, w4: 1, w10: 1 }) Snd.play('plus', s.pending || 2);
         else if (SPECIAL_T.has(it.card.t)) Snd.play('special');
         else Snd.play('play');
-        if (!it.card.c && it.card.t !== 'w10') toast(`${nm(it.id)} ${it.id === me.id ? 'wählst' : 'wählt'} ${E.COLOR_NAMES[it.color]}`, 1600);
+        if (!it.card.c && it.card.t !== 'w10' && it.card.t !== 'shield') toast(`${nm(it.id)} ${it.id === me.id ? 'wählst' : 'wählt'} ${E.COLOR_NAMES[it.color]}`, 1600);
         if (it.card.t === 'w10') toast(`💥 +10! ${nm(it.id)} ${it.id === me.id ? 'wählst' : 'wählt'} ${E.COLOR_NAMES[it.color]}`, 2200);
         break;
       }
@@ -935,6 +938,7 @@ function runFx(items) {
       case 'zero': toast('Alle Hände wandern weiter!', 2400); Snd.play('special'); break;
       case 'jump': toast(`⚡ Jump-In von ${nm(it.id)}!`, 1800); Snd.play('special'); break;
       case 'timeout': if (it.id === me.id) toast('Zeit abgelaufen!', 1800); break;
+      case 'yourTurnNow': if (it.id === me.id) toast('Strafe gezogen – jetzt dein Zug: legen oder ziehen', 2600); break;
       case 'canPlayDrawn': if (it.id === me.id) toast('Du kannst noch eine Karte legen!', 2200); break;
       case 'reshuffle': toast('Ablagestapel wird neu gemischt', 1600); break;
       case 'roundEnd': Snd.play('win'); if (it.final || it.id === me.id) confetti(); break;
