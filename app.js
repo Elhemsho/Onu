@@ -698,18 +698,36 @@ function renderGame() {
   const handEl = $('#hand');
   handEl.classList.toggle('myturn', myTurn);
   const dealing = s.phase === 'dealing';
-  handEl.innerHTML = sortHand(mp.hand).map(c => {
-    const ok = myTurn && E.canPlay(s, c);
-    const jump = !myTurn && playing && E.canJumpIn(s, c);
+  // Wie viele Karten passen nebeneinander (jede min. 45 % sichtbar)?
+  const sorted = sortHand(mp.hand);
+  const cw = Math.min(100, Math.max(58, innerWidth * .105));
+  const fit = Math.max(4, Math.floor((handEl.clientWidth - 24 - cw) / (cw * .45)) + 1);
+  const isOk = c => myTurn && E.canPlay(s, c);
+  const isJump = c => !myTurn && playing && E.canJumpIn(s, c);
+  let shown = sorted, hidden = 0;
+  const tooMany = sorted.length > fit;
+  if (tooMany && !S.showAll) {
+    const slots = fit - 1;
+    // zuerst alle legbaren Karten, Rest auffüllen
+    const pick = new Set(sorted.filter(c => isOk(c) || isJump(c)).slice(0, slots).map(c => c.i));
+    for (const c of sorted) { if (pick.size >= slots) break; pick.add(c.i); }
+    shown = sorted.filter(c => pick.has(c.i));
+    hidden = sorted.length - shown.length;
+  }
+  handEl.classList.toggle('expanded', tooMany && S.showAll);
+  handEl.innerHTML = shown.map(c => {
     const nw = !dealing && !S.knownIds.has(c.i) ? 'new' : '';
-    return cardHTML(c, `${ok ? 'ok' : ''} ${jump ? 'jump' : ''} ${nw}`);
-  }).join('');
+    return cardHTML(c, `${isOk(c) ? 'ok' : ''} ${isJump(c) ? 'jump' : ''} ${nw}`);
+  }).join('')
+    + (hidden ? `<button class="more-btn" data-a="handAll" aria-label="Alle ${sorted.length} Karten anzeigen">+${hidden}<small>alle zeigen</small></button>` : '')
+    + (tooMany && S.showAll ? `<button class="more-btn" data-a="handAll" aria-label="Weniger Karten anzeigen">−<small>weniger</small></button>` : '');
   S.knownIds = new Set(mp.hand.map(c => c.i));
   layoutHand();
 }
 function catchKey() { const s = S.state, now = hostNow(); return s.players.filter(p => E.catchable(s, p, now)).map(p => p.id).join(','); }
 function layoutHand() {
   const h = $('#hand'); if (!h) return;
+  if (h.classList.contains('expanded')) { h.style.setProperty('--ov', '0px'); h.style.justifyContent = 'center'; h.style.overflowX = 'hidden'; return; }
   const cards = h.children; const n = cards.length; if (!n) return;
   const cw = cards[0].offsetWidth, W = h.clientWidth - 24;
   let ov = n > 1 ? (W - n * cw) / (n - 1) : 0;
@@ -778,6 +796,7 @@ async function onAction(a, el) {
     case 'onu': act({ type: 'onu' }); break;
     case 'emote': S.emoteOpen = !S.emoteOpen; renderGame(); break;
     case 'rules': openRules(); break;
+    case 'handAll': S.showAll = !S.showAll; renderGame(); break;
   }
 }
 
@@ -933,7 +952,7 @@ function dealAnim() {
   const from = deck.getBoundingClientRect();
   const n = s.players.length, sc = s.settings.startCards, total = sc * n;
   const step = Math.max(25, Math.min(90, (s.dealUntil - hostNow() - 600) / total));
-  const handEls = [...$('#hand').children];
+  const handEls = $$('#hand .card');
   handEls.forEach(e => e.classList.add('dealhide'));
   Snd.play('deal');
   let k = 0;

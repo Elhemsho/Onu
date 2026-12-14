@@ -111,7 +111,8 @@ export const current = s => s.players[s.turn];
 function refill(s) {
   if (s.draw.length || s.discard.length <= 1) return;
   const top = s.discard.pop();
-  s.draw = shuffle(s.discard); s.discard = [top];
+  // +10 ist nach dem Ausspielen raus und kommt nicht zurück in den Stapel
+  s.draw = shuffle(s.discard.filter(c => c.t !== 'w10')); s.discard = [top];
   emit(s, { type: 'reshuffle' });
 }
 
@@ -148,7 +149,7 @@ function startRound(s, now) {
   for (let i = s.draw.length - 1; i >= 0; i--) if (s.draw[i].t === 'num') { idx = i; break; }
   const first = s.draw.splice(idx, 1)[0];
   s.discard.push(first); s.color = first.c;
-  s.turn = (s.round - 1) % s.players.length;
+  s.turn = rand(s.players.length); // zufälliger Startspieler
   s.phase = 'dealing';
   s.dealUntil = now + Math.min(7000, s.settings.startCards * s.players.length * 70 + 1200);
   s.turnEndsAt = 0;

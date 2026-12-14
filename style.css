@@ -434,3 +434,10 @@ body.ingame #toasts{top:auto;bottom:calc(var(--toast-b,250px))}
 
 .results small{font-size:13px;opacity:.7;font-weight:800}
 .seg button{white-space:nowrap}
+
+/* Hand: zu viele Karten */
+.more-btn{width:var(--cw);aspect-ratio:5/7.2;flex-shrink:0;margin-left:var(--ov,-10px);border:var(--btn-border);border-radius:12px;background:var(--panel);color:var(--panel-text);box-shadow:var(--btn-shadow);font-family:var(--font-d);font-weight:var(--fw-d);font-size:calc(var(--cw) * .32);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;line-height:1;position:relative;z-index:2}
+.more-btn small{font-family:var(--font-b);font-weight:900;font-size:calc(var(--cw) * .13);text-transform:uppercase;letter-spacing:.04em;opacity:.75}
+[data-theme=pixel] .more-btn{border-radius:0}
+.hand.expanded{flex-wrap:wrap;height:auto;max-height:46dvh;overflow-y:auto;align-content:flex-start;gap:10px 8px;padding-top:20px}
+.hand.expanded .card,.hand.expanded .more-btn{margin-left:0}
