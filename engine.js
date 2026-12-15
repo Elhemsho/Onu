@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   stackMix: false, sevenZero: false, jumpIn: false, drawUntil: false,
   specials: false,
   special: { mirror: true, shield: true, bomb: true, xray: true, swap: true, steal: true, w10: true },
-  bots: 0, scoring: 'minus', preChaos: null,
+  bots: 0, scoring: 'minus', preChaos: null, public: false,
 };
 
 const DRAW_N = { d2: 2, w4: 4, w10: 10 };
@@ -57,7 +57,7 @@ function sanitize(x) {
   return {
     timer: n(x?.timer, 5, 60, d.timer), startCards: n(x?.startCards, 3, 20, d.startCards), rounds: n(x?.rounds, 1, 20, d.rounds),
     stackMix: !!x?.stackMix, sevenZero: !!x?.sevenZero, jumpIn: !!x?.jumpIn, drawUntil: !!x?.drawUntil,
-    specials: !!x?.specials, special: sp, bots: n(x?.bots, 0, 7, 0),
+    specials: !!x?.specials, special: sp, bots: n(x?.bots, 0, 7, 0), public: !!x?.public,
     scoring: x?.scoring === 'classic' ? 'classic' : 'minus',
     preChaos: x?.preChaos ? { stackMix: !!x.preChaos.stackMix, sevenZero: !!x.preChaos.sevenZero, jumpIn: !!x.preChaos.jumpIn, drawUntil: !!x.preChaos.drawUntil } : null,
   };

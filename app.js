@@ -117,6 +117,7 @@ const UI = {
   door: '<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5v.01"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>',
 };
 const SPECIAL_T = new Set(Object.keys(E.SPECIALS).filter(k => k !== 'w10'));
 
@@ -185,7 +186,7 @@ function setTheme(t) {
   document.body.dataset.theme = t; LS.set('theme', t);
   $('meta[name=theme-color]').content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#6c4cff';
   renderThemePick();
-  if (S.state) { if (S.state.phase === 'lobby') renderLobby(); else renderGame(); }
+  if (S.state) render();
 }
 function themeButtons() { const cur = document.body.dataset.theme; return THEMES.map(([k, n]) => `<button class="th-btn th-${k} ${cur === k ? 'sel' : ''}" data-theme-pick="${k}" aria-label="Design ${n}" aria-pressed="${cur === k}"><i></i><i></i><i></i><span>${n}</span></button>`).join(''); }
 function renderThemePick() { $('#themePick').innerHTML = themeButtons(); }
@@ -200,6 +201,7 @@ function initMenu() {
   renderAvatars($('#avatarPick'), me.avatar);
   $('#avatarPick').addEventListener('click', e => { const b = e.target.closest('[data-av]'); if (!b) return; me.avatar = b.dataset.av; LS.set('avatar', me.avatar); renderAvatars($('#avatarPick'), me.avatar); Snd.play('pop'); });
   $('#btnCreate').onclick = () => { if (needName()) connect(genCode(), true); };
+  $('#btnQuick').onclick = () => quickMatch();
   const jc = $('#joinCode');
   jc.addEventListener('input', () => { jc.value = jc.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
   jc.addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnJoin').click(); });
@@ -239,11 +241,17 @@ function needName() {
 }
 
 // ================= NETZ =================
-async function makeNet(code, onMsg) {
+let SB = null;
+async function getSB() {
+  if (SB) return SB;
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  SB = createClient(CFG.url, CFG.key, { auth: { persistSession: false, autoRefreshToken: false }, realtime: { params: { eventsPerSecond: 30 } } });
+  return SB;
+}
+async function makeNet(code, onMsg, quiet = false) {
   if (!LOCAL) {
     try {
-      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-      const sb = createClient(CFG.url, CFG.key, { auth: { persistSession: false, autoRefreshToken: false }, realtime: { params: { eventsPerSecond: 30 } } });
+      const sb = await getSB();
       const ch = sb.channel('onu-' + code, { config: { broadcast: { self: false } } });
       ch.on('broadcast', { event: 'm' }, ({ payload }) => onMsg(payload));
       await new Promise((res, rej) => {
@@ -256,7 +264,7 @@ async function makeNet(code, onMsg) {
       return { kind: 'online', send(m) { ch.send({ type: 'broadcast', event: 'm', payload: m }).catch(() => {}); }, close() { sb.removeChannel(ch); } };
     } catch (e) {
       console.warn('Online nicht erreichbar, lokaler Modus', e);
-      toast('Online-Server nicht erreichbar – lokaler Testmodus', 4000);
+      if (!quiet) toast('Online-Server nicht erreichbar – lokaler Testmodus', 4000);
     }
   }
   const bc = new BroadcastChannel('onu-' + code);
@@ -275,11 +283,12 @@ const pl = id => S.state?.players.find(p => p.id === id);
 const pname = id => pl(id)?.name ?? '?';
 const hostNow = () => Date.now() + S.offset;
 
-async function connect(code, create) {
+async function connect(code, create, opts = {}) {
   Snd.init();
   show('lobby');
   $('#lobby').innerHTML = `<div class="connecting"><div class="spinner"></div>Verbinde mit Lobby ${esc(code)}…</div>`;
   Object.assign(S, { leaving: false, code, state: null, isHost: false, lastSeq: -1, seen: {}, offset: 0, lastHostMsg: Date.now(), resultsFor: null, lastV: -1, knownIds: new Set() });
+  Chat.list = LS.get('chat.' + code, []); Chat.open = false; Chat.unread = 0;
   try { S.net = await makeNet(code, onMsg); }
   catch { toast('Verbindung fehlgeschlagen'); return leave(true); }
   if (S.code !== code) return;
@@ -289,6 +298,7 @@ async function connect(code, create) {
   S.pingT = setInterval(() => { S.net?.send({ k: 'ping', id: me.id }); checkHost(); LS.set('last', { code, id: me.id, ts: Date.now() }); }, 2000);
   if (create) {
     S.state = E.newLobby(code, me); S.lastSeq = S.state.ev.seq;
+    if (opts.public) S.state.settings.public = true;
     becomeHost();
   } else {
     const t0 = Date.now();
@@ -315,6 +325,8 @@ function leave(silent) {
   clearInterval(S.tickT); clearInterval(S.pingT); clearTimeout(S.helloT);
   Object.assign(S, { net: null, state: null, isHost: false, code: null, tickT: null, pingT: null });
   if (net) setTimeout(() => net.close(), 400);
+  if (S.pub) { S.pub.close(); S.pub = null; }
+  mountChat(null); Chat.list = [];
   const u = new URL(location.href); u.search = ''; if (LOCAL) u.searchParams.set('local', ''); history.replaceState(null, '', u);
   closeModal(); show('menu');
   $('#nameInput').value = me.name; renderAvatars($('#avatarPick'), me.avatar);
@@ -338,6 +350,8 @@ function onMsg(m) {
     case 'act': if (S.isHost) hostAct(m.id, m.a); break;
     case 'state': onState(m.s, m.t); break;
     case 'emote': if (EMOTES.includes(m.e)) showBubble(m.id, m.e); break;
+    case 'chat': if (typeof m.t === 'string' && S.state) addChat(m); break;
+    case 'chatHist': if (m.to === me.id && Array.isArray(m.list)) { m.list.forEach(x => addChat(x, true)); Chat.list.sort((a, b) => a.ts - b.ts); renderChat(); } break;
     case 'err': if (m.to === me.id) { toast(m.msg); Snd.play('error'); if (!S.state && /gekickt|läuft|voll/.test(m.msg)) leave(true); } break;
   }
 }
@@ -390,7 +404,7 @@ function becomeHost() {
   clearInterval(S.tickT); S.tickT = setInterval(hostTick, 200);
   commit();
 }
-function stopHost() { S.isHost = false; clearInterval(S.tickT); S.tickT = null; }
+function stopHost() { S.isHost = false; clearInterval(S.tickT); S.tickT = null; syncPublic(); }
 function commit() { S.state.v++; broadcast(); afterState(); }
 function broadcast() { S.lastBroadcast = Date.now(); S.net?.send({ k: 'state', s: S.state, t: Date.now() }); }
 function hostHello(m) {
@@ -410,6 +424,7 @@ function hostHello(m) {
   }
   S.seen[m.id] = Date.now();
   E.setConn(s, p.id, true, Date.now());
+  if (Chat.list.length) S.net.send({ k: 'chatHist', to: m.id, list: Chat.list.slice(-40) });
   commit();
 }
 function hostAct(from, a) {
@@ -424,6 +439,7 @@ function hostAct(from, a) {
 }
 function hostTick() {
   const s = S.state; if (!s || !S.isHost) return;
+  syncPublic(); if (S.pub && Date.now() - (S.pubAt || 0) > 5000) announce();
   const now = Date.now(); let ch = false;
   for (const p of s.players) {
     if (p.bot || p.id === me.id) continue;
@@ -477,12 +493,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 // ================= RENDER =================
 function render(fx = []) {
   const s = S.state; if (!s) return;
+  const chatFocus = document.activeElement?.id === 'chatInput';
   if (s.phase === 'lobby') {
     if (S.modalKind === 'results' || S.modalKind === 'xray') closeModal();
-    show('lobby'); renderLobby();
+    show('lobby'); renderLobby(); mountChat('dock');
   } else {
-    show('game'); renderGame(); renderResults();
+    show('game'); renderGame(); renderResults(); mountChat('float');
   }
+  if (chatFocus) $('#chatInput')?.focus();
   runFx(fx);
 }
 
@@ -535,6 +553,7 @@ function renderLobby() {
             <button class="btn btn-sm" data-a="copy">Link kopieren</button>
             ${navigator.share ? '<button class="btn btn-sm btn-alt" data-a="share">Teilen</button>' : ''}
           </div>
+          <span class="pub-tag ${st.public ? 'on' : ''}">${st.public ? 'Öffentlich – über „Schnelles Spiel“ findbar' : 'Privat – nur mit Code/Link'}</span>
           ${S.net?.kind === 'local' ? '<p class="set-note">Lokaler Testmodus: nur Tabs in diesem Browser können beitreten.</p>' : ''}
         </div>
       </div>
@@ -542,6 +561,7 @@ function renderLobby() {
         <h2>Spieler ${s.players.length}/${E.MAX_PLAYERS}</h2>
         <div class="plist">${players}</div>
       </div>
+      <div class="panel"><h2>Chat</h2><div id="chatSlot"></div></div>
       <div class="panel me-edit">
         <h2>Dein Profil</h2>
         <label class="lbl-sm" for="lobbyName">Name</label>
@@ -553,6 +573,7 @@ function renderLobby() {
     <aside class="panel settings" aria-label="Spieleinstellungen">
       <h2>Einstellungen</h2>
       <p class="set-note">${host ? 'Du bist Host – du legst die Regeln fest.' : 'Nur der Host kann die Regeln ändern.'}</p>
+      ${tgl('public', 'Öffentliche Lobby', 'Fremde können über „Schnelles Spiel“ beitreten')}
       ${row('Zugzeit', 'Sekunden pro Zug', `<div class="range-wrap"><input type="range" min="5" max="60" step="1" value="${st.timer}" data-range="timer" ${dis} aria-label="Zugzeit in Sekunden"><output id="timerOut">${st.timer}s</output></div>`)}
       ${seg('startCards', [5, 7, 10, 15], 'Startkarten', 'Mehr Karten = mehr Chaos')}
       ${seg('rounds', [1, 3, 5, 10], 'Runden', 'Punkte werden zusammengezählt')}
@@ -723,6 +744,7 @@ function renderGame() {
     + (tooMany && S.showAll ? `<button class="more-btn" data-a="handAll" aria-label="Weniger Karten anzeigen">−<small>weniger</small></button>` : '');
   S.knownIds = new Set(mp.hand.map(c => c.i));
   layoutHand();
+  document.body.style.setProperty('--chat-b', ($('#mezone').offsetHeight + 12) + 'px');
 }
 function catchKey() { const s = S.state, now = hostNow(); return s.players.filter(p => E.catchable(s, p, now)).map(p => p.id).join(','); }
 function layoutHand() {
@@ -1002,6 +1024,127 @@ setInterval(() => {
     if (sec !== S.lastTickSec) { S.lastTickSec = sec; if (sec <= 3 && sec > 0) Snd.play('tickRed'); }
   }
 }, 100);
+
+// ================= ÖFFENTLICHE LOBBYS =================
+async function findPublic(ms) {
+  const map = new Map();
+  let net;
+  try { net = await makeNet('public', m => { if (m?.k === 'ann' && typeof m.code === 'string') map.set(m.code, m); }, true); }
+  catch { return []; }
+  net.send({ k: 'who' }); setTimeout(() => net.send({ k: 'who' }), 700);
+  await new Promise(r => setTimeout(r, ms));
+  net.close();
+  return [...map.values()].filter(l => Date.now() - (l.ts || 0) < 60000);
+}
+async function quickMatch() {
+  if (!needName()) return;
+  Snd.init();
+  openModal(`<div class="spinner" style="margin:8px auto 14px"></div><h2>Suche offene Lobby…</h2><button class="btn btn-alt btn-sm" data-v="">Abbrechen</button>`, 'search');
+  const found = await findPublic(2000);
+  if (S.modalKind !== 'search') return; // abgebrochen
+  closeModal();
+  const open = found.filter(l => l.n < E.MAX_PLAYERS)
+    .sort((a, b) => (a.phase === 'lobby' ? 0 : 1) - (b.phase === 'lobby' ? 0 : 1) || b.n - a.n);
+  if (open.length) { toast(`Lobby von ${open[0].host || '?'} gefunden`); return connect(open[0].code, false); }
+  const v = await ask(`<h2>Keine offene Lobby gefunden</h2><p class="set-note">Erstell eine öffentliche Lobby – andere finden dich dann über „Schnelles Spiel“.</p><div class="modal-actions"><button class="btn btn-big" data-v="create" data-str="1">Öffentliche Lobby erstellen</button><button class="btn btn-alt" data-v="again" data-str="1">Nochmal suchen</button><button class="btn btn-alt btn-sm" data-v="">Abbrechen</button></div>`, 'confirm');
+  if (v === 'create') connect(genCode(), true, { public: true });
+  else if (v === 'again') quickMatch();
+}
+async function syncPublic() {
+  const want = S.isHost && S.state?.settings.public;
+  if (!want) { if (S.pub) { S.pub.close(); S.pub = null; } return; }
+  if (S.pub || S.pubConnecting) return;
+  S.pubConnecting = true;
+  try { S.pub = await makeNet('public', m => { if (m?.k === 'who') announce(); }, true); } catch {}
+  S.pubConnecting = false;
+  if (!(S.isHost && S.state?.settings.public) && S.pub) { S.pub.close(); S.pub = null; return; }
+  announce();
+}
+function announce() {
+  const s = S.state;
+  if (!S.pub || !s || !S.isHost || !s.settings.public) return;
+  S.pubAt = Date.now();
+  S.pub.send({ k: 'ann', code: s.code, host: getMe()?.name || me.name, n: s.players.length, phase: s.phase, ts: Date.now() });
+}
+
+// ================= CHAT =================
+const Chat = { el: null, list: [], open: false, unread: 0, peekT: null };
+function chatEl() {
+  if (Chat.el) return Chat.el;
+  const el = document.createElement('div');
+  el.id = 'chat'; el.className = 'chat';
+  el.innerHTML = `
+    <button class="chat-fab" data-chat="toggle" aria-label="Chat öffnen">${svg(UI.chat)}<span class="chat-badge" hidden></span></button>
+    <button class="chat-peek" data-chat="toggle" hidden></button>
+    <div class="chat-panel">
+      <div class="chat-head"><b>Chat</b><button class="chat-x" data-chat="close" aria-label="Chat schließen">${svg(UI.x)}</button></div>
+      <div class="chat-log" aria-live="polite"></div>
+      <form class="chat-form"><label class="sr" for="chatInput">Nachricht</label><input id="chatInput" class="inp" maxlength="200" placeholder="Nachricht schreiben…" autocomplete="off" enterkeyhint="send"><button class="btn btn-sm" type="submit">Senden</button></form>
+    </div>`;
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-chat]'); if (!b) return;
+    setChatOpen(b.dataset.chat === 'toggle' ? !Chat.open : false);
+  });
+  el.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const i = el.querySelector('#chatInput'); if (sendChat(i.value)) i.value = ''; });
+  Chat.el = el;
+  return el;
+}
+function mountChat(mode) {
+  const el = chatEl();
+  if (!mode) { el.remove(); return; }
+  el.classList.toggle('docked', mode === 'dock'); el.classList.toggle('floating', mode === 'float');
+  if (mode === 'dock') { const slot = $('#chatSlot'); if (slot && el.parentNode !== slot) slot.appendChild(el); }
+  else if (el.parentNode !== document.body) document.body.appendChild(el);
+  renderChat();
+}
+function setChatOpen(o) {
+  Chat.open = o; if (o) Chat.unread = 0;
+  const p = Chat.el?.querySelector('.chat-peek'); if (p && o) p.hidden = true;
+  renderChatChrome();
+  if (o) { scrollChat(); if (innerWidth > 700) setTimeout(() => $('#chatInput')?.focus(), 30); }
+}
+function renderChatChrome() {
+  const el = Chat.el; if (!el) return;
+  el.classList.toggle('open', Chat.open);
+  const b = el.querySelector('.chat-badge');
+  b.hidden = !Chat.unread; b.textContent = Chat.unread > 9 ? '9+' : Chat.unread;
+}
+function scrollChat() { const l = Chat.el?.querySelector('.chat-log'); if (l) l.scrollTop = l.scrollHeight; }
+function renderChat() {
+  const el = Chat.el; if (!el) return;
+  el.querySelector('.chat-log').innerHTML = Chat.list.length
+    ? Chat.list.map(m => `<div class="msg ${m.id === me.id ? 'mine' : ''}"><span class="who">${esc(m.av)} ${esc(m.name)}</span><span class="txt">${esc(m.t)}</span></div>`).join('')
+    : '<p class="chat-empty">Noch keine Nachrichten – sag Hallo!</p>';
+  scrollChat(); renderChatChrome();
+}
+function sendChat(t) {
+  t = String(t || '').trim().slice(0, 200);
+  if (!t || !S.net) return false;
+  if (Date.now() - (S.chatAt || 0) < 700) { toast('Nicht so schnell'); return false; }
+  S.chatAt = Date.now();
+  const mp = getMe();
+  const m = { k: 'chat', id: me.id, name: mp?.name || me.name, av: mp?.avatar || me.avatar, t, ts: Date.now() };
+  S.net.send(m); addChat(m, true);
+  return true;
+}
+function addChat(m, own = false) {
+  if (!m || typeof m.t !== 'string') return;
+  const key = m.id + ':' + m.ts;
+  if (Chat.list.some(x => x.id + ':' + x.ts === key)) return;
+  Chat.list.push({ id: String(m.id), name: String(m.name || '?').slice(0, 16), av: String(m.av || '').slice(0, 8), t: m.t.slice(0, 200), ts: +m.ts || Date.now() });
+  if (Chat.list.length > 60) Chat.list.shift();
+  if (S.code) LS.set('chat.' + S.code, Chat.list);
+  if (!own) {
+    Snd.play('pop');
+    if (Chat.el?.classList.contains('floating') && !Chat.open) {
+      Chat.unread++;
+      const p = Chat.el.querySelector('.chat-peek');
+      p.innerHTML = `<b>${esc(m.name)}:</b> ${esc(m.t)}`; p.hidden = false;
+      clearTimeout(Chat.peekT); Chat.peekT = setTimeout(() => { p.hidden = true; }, 4500);
+    }
+  }
+  renderChat();
+}
 
 // ================= START =================
 setTheme(LS.get('theme', 'cartoon'));

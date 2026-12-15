@@ -444,3 +444,34 @@ body.ingame #toasts{top:auto;bottom:calc(var(--toast-b,250px))}
 
 [data-theme=casino] .c-k .sym,[data-theme=casino] .c-k .cn,[data-theme=casino] .c-k .lb{color:#1a1a1a}
 [data-theme=neon] .c-k .sym svg{filter:drop-shadow(0 0 4px #fff)}
+
+/* ================= ÖFFENTLICH / CHAT ================= */
+.pub-tag{align-self:flex-start;font-size:13px;font-weight:900;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--panel-text) 10%,transparent);color:var(--panel-muted)}
+.pub-tag.on{background:var(--ok);color:#10261d}
+.chat-panel{display:none;flex-direction:column;gap:8px;min-height:0}
+.chat.docked .chat-panel{display:flex}
+.chat.docked .chat-fab,.chat.docked .chat-peek,.chat.docked .chat-head{display:none!important}
+.chat.docked .chat-log{height:220px}
+.chat-head{display:flex;align-items:center;justify-content:space-between}
+.chat-head b{font-family:var(--font-d);font-weight:var(--fw-d);font-size:20px}
+[data-theme=pixel] .chat-head b{font-size:12px}
+.chat-x{width:36px;height:36px;border:none;background:transparent;color:var(--panel-text);cursor:pointer;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.chat-x svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2.6;stroke-linecap:round}
+.chat-log{overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:0;padding:8px;border-radius:12px;background:color-mix(in srgb,var(--panel-text) 6%,transparent)}
+.msg{display:flex;flex-direction:column;gap:1px;max-width:85%;align-self:flex-start;background:var(--panel);border:2px solid color-mix(in srgb,var(--panel-text) 14%,transparent);border-radius:12px 12px 12px 4px;padding:5px 10px}
+.msg.mine{align-self:flex-end;border-radius:12px 12px 4px 12px;background:color-mix(in srgb,var(--accent) 30%,var(--panel))}
+.msg .who{font-size:12px;font-weight:900;color:var(--panel-muted)}
+.msg .txt{font-weight:700;word-break:break-word;color:var(--panel-text)}
+.chat-empty{margin:auto;color:var(--panel-muted);font-weight:800;font-size:14px;text-align:center}
+.chat-form{display:flex;gap:8px}
+.chat-form .inp{height:44px;font-size:16px}
+.chat.floating{position:fixed;left:10px;bottom:var(--chat-b,240px);z-index:45}
+.chat-fab{width:48px;height:48px;border-radius:50%;border:var(--btn-border);background:var(--panel);color:var(--panel-text);box-shadow:var(--btn-shadow);cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative}
+[data-theme=pixel] .chat-fab{border-radius:0}
+.chat-fab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round}
+.chat-badge{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;border-radius:11px;background:var(--r);color:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid var(--ink)}
+.chat-peek{position:absolute;left:58px;bottom:2px;width:max-content;max-width:min(280px,calc(100vw - 90px));text-align:left;background:var(--panel);color:var(--panel-text);border:var(--panel-border);border-radius:14px;box-shadow:var(--panel-shadow);padding:7px 12px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;animation:toastIn .25s ease-out;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat.floating .chat-panel{position:fixed;left:10px;bottom:var(--chat-b,240px);width:min(340px,calc(100vw - 20px));height:min(380px,52dvh);background:var(--panel);color:var(--panel-text);border:var(--panel-border);border-radius:var(--panel-r);box-shadow:var(--panel-shadow);padding:12px}
+.chat.floating .chat-log{flex:1}
+.chat.floating.open .chat-panel{display:flex;animation:popIn .2s ease-out}
+.chat.floating.open .chat-fab,.chat.floating.open .chat-peek{display:none}
