@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   stackMix: false, sevenZero: false, jumpIn: false, drawUntil: false,
   specials: false,
   special: { mirror: true, shield: true, bomb: true, xray: true, swap: true, steal: true, w10: true },
-  bots: 0, scoring: 'minus', preChaos: null, public: false,
+  bots: 0, scoring: 'minus', preChaos: null, public: false, chat: true,
 };
 
 const DRAW_N = { d2: 2, w4: 4, w10: 10 };
@@ -26,7 +26,23 @@ const TARGET_T = new Set(['xray', 'swap', 'steal']);
 const BOT_NAMES = ['Kalle', 'Mia', 'Otto', 'Lotte', 'Ede', 'Frieda', 'Paul'];
 const BOT_AVATARS = ['🤖', '👾', '🦾', '🛸', '🎲', '🧩', '🪐'];
 
-export const clean = n => String(n || '').replace(/[<>&"]/g, '').trim().slice(0, 16) || 'Spieler';
+// ---------- Wortfilter (Chat + Namen) ----------
+const BAD_LONG = ['arschloch', 'wichser', 'wixxer', 'hurensohn', 'fotze', 'schlampe', 'missgeburt', 'schwuchtel', 'kanake',
+  'neger', 'motherfucker', 'fuck', 'bitch', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'asshole', 'whore', 'slut',
+  'pussy', 'ficken', 'fick', 'verpiss', 'bastard', 'mongo'];
+const BAD_SHORT = ['fag', 'dick', 'hure', 'spast', 'spasti', 'wixer'];
+const LEET = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i' };
+export function filterText(t) {
+  let out = String(t || '');
+  out = out.replace(/(https?:\/\/|www\.)\S+/gi, '[Link entfernt]')
+    .replace(/\b[\w-]+\.(com|de|net|org|io|gg|ru|xyz|ly|me|tk|app|link|co)\b\S*/gi, '[Link entfernt]');
+  const norm = out.toLowerCase().replace(/[013457@$!]/g, c => LEET[c]);
+  const mask = new Array(out.length).fill(false);
+  for (const w of BAD_LONG) { let i = norm.indexOf(w); while (i >= 0) { for (let k = 0; k < w.length; k++) mask[i + k] = true; i = norm.indexOf(w, i + 1); } }
+  for (const w of BAD_SHORT) { const re = new RegExp('(^|[^a-zäöü])' + w + '(?=$|[^a-zäöü])', 'g'); let m; while ((m = re.exec(norm))) { const st = m.index + m[1].length; for (let k = 0; k < w.length; k++) mask[st + k] = true; } }
+  return [...out].map((c, i) => mask[i] ? '*' : c).join('');
+}
+export const clean = n => filterText(String(n || '').replace(/[<>&"]/g, '').trim()).slice(0, 16) || 'Spieler';
 export const needsTarget = (c, st) => TARGET_T.has(c.t) || (st.sevenZero && c.t === 'num' && c.v === 7);
 export const points = c => c.t === 'num' ? c.v : c.t === 'w10' ? 100 : (c.c ? 20 : 50);
 const rand = n => Math.floor(Math.random() * n);
@@ -57,7 +73,7 @@ function sanitize(x) {
   return {
     timer: n(x?.timer, 5, 60, d.timer), startCards: n(x?.startCards, 3, 20, d.startCards), rounds: n(x?.rounds, 1, 20, d.rounds),
     stackMix: !!x?.stackMix, sevenZero: !!x?.sevenZero, jumpIn: !!x?.jumpIn, drawUntil: !!x?.drawUntil,
-    specials: !!x?.specials, special: sp, bots: n(x?.bots, 0, 7, 0), public: !!x?.public,
+    specials: !!x?.specials, special: sp, bots: n(x?.bots, 0, 7, 0), public: !!x?.public, chat: x?.chat !== false,
     scoring: x?.scoring === 'classic' ? 'classic' : 'minus',
     preChaos: x?.preChaos ? { stackMix: !!x.preChaos.stackMix, sevenZero: !!x.preChaos.sevenZero, jumpIn: !!x.preChaos.jumpIn, drawUntil: !!x.preChaos.drawUntil } : null,
   };

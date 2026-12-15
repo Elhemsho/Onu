@@ -244,7 +244,7 @@ function needName() {
 let SB = null;
 async function getSB() {
   if (SB) return SB;
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  const { createClient } = await import('./vendor/supabase.js');
   SB = createClient(CFG.url, CFG.key, { auth: { persistSession: false, autoRefreshToken: false }, realtime: { params: { eventsPerSecond: 30 } } });
   return SB;
 }
@@ -299,6 +299,7 @@ async function connect(code, create, opts = {}) {
   if (create) {
     S.state = E.newLobby(code, me); S.lastSeq = S.state.ev.seq;
     if (opts.public) S.state.settings.public = true;
+  if (create) { const seen = LS.get('qmSeen', {}); seen[code] = Date.now(); LS.set('qmSeen', seen); }
     becomeHost();
   } else {
     const t0 = Date.now();
@@ -350,7 +351,7 @@ function onMsg(m) {
     case 'act': if (S.isHost) hostAct(m.id, m.a); break;
     case 'state': onState(m.s, m.t); break;
     case 'emote': if (EMOTES.includes(m.e)) showBubble(m.id, m.e); break;
-    case 'chat': if (typeof m.t === 'string' && S.state) addChat(m); break;
+    case 'chat': if (typeof m.t === 'string' && S.state?.settings.chat) addChat(m); break;
     case 'chatHist': if (m.to === me.id && Array.isArray(m.list)) { m.list.forEach(x => addChat(x, true)); Chat.list.sort((a, b) => a.ts - b.ts); renderChat(); } break;
     case 'err': if (m.to === me.id) { toast(m.msg); Snd.play('error'); if (!S.state && /gekickt|läuft|voll/.test(m.msg)) leave(true); } break;
   }
@@ -496,9 +497,9 @@ function render(fx = []) {
   const chatFocus = document.activeElement?.id === 'chatInput';
   if (s.phase === 'lobby') {
     if (S.modalKind === 'results' || S.modalKind === 'xray') closeModal();
-    show('lobby'); renderLobby(); mountChat('dock');
+    show('lobby'); renderLobby(); mountChat(s.settings.chat ? 'dock' : null);
   } else {
-    show('game'); renderGame(); renderResults(); mountChat('float');
+    show('game'); renderGame(); renderResults(); mountChat(s.settings.chat ? 'float' : null);
   }
   if (chatFocus) $('#chatInput')?.focus();
   runFx(fx);
@@ -561,7 +562,7 @@ function renderLobby() {
         <h2>Spieler ${s.players.length}/${E.MAX_PLAYERS}</h2>
         <div class="plist">${players}</div>
       </div>
-      <div class="panel"><h2>Chat</h2><div id="chatSlot"></div></div>
+      <div class="panel"><h2>Chat</h2>${st.chat ? '<div id="chatSlot"></div>' : '<p class="set-note">Der Chat ist in dieser Lobby ausgeschaltet.</p>'}</div>
       <div class="panel me-edit">
         <h2>Dein Profil</h2>
         <label class="lbl-sm" for="lobbyName">Name</label>
@@ -574,6 +575,7 @@ function renderLobby() {
       <h2>Einstellungen</h2>
       <p class="set-note">${host ? 'Du bist Host – du legst die Regeln fest.' : 'Nur der Host kann die Regeln ändern.'}</p>
       ${tgl('public', 'Öffentliche Lobby', 'Fremde können über „Schnelles Spiel“ beitreten')}
+      ${tgl('chat', 'Chat', 'Lobby- und Spielchat für alle an/aus')}
       ${row('Zugzeit', 'Sekunden pro Zug', `<div class="range-wrap"><input type="range" min="5" max="60" step="1" value="${st.timer}" data-range="timer" ${dis} aria-label="Zugzeit in Sekunden"><output id="timerOut">${st.timer}s</output></div>`)}
       ${seg('startCards', [5, 7, 10, 15], 'Startkarten', 'Mehr Karten = mehr Chaos')}
       ${seg('rounds', [1, 3, 5, 10], 'Runden', 'Punkte werden zusammengezählt')}
@@ -1043,9 +1045,16 @@ async function quickMatch() {
   const found = await findPublic(2000);
   if (S.modalKind !== 'search') return; // abgebrochen
   closeModal();
+  // schon besuchte Lobbys kommen erst wieder dran, wenn alle anderen durch sind
+  const seen = LS.get('qmSeen', {});
+  for (const k in seen) if (Date.now() - seen[k] > 3600e3) delete seen[k];
   const open = found.filter(l => l.n < E.MAX_PLAYERS)
-    .sort((a, b) => (a.phase === 'lobby' ? 0 : 1) - (b.phase === 'lobby' ? 0 : 1) || b.n - a.n);
-  if (open.length) { toast(`Lobby von ${open[0].host || '?'} gefunden`); return connect(open[0].code, false); }
+    .sort((a, b) => (seen[a.code] || 0) - (seen[b.code] || 0)
+      || (a.phase === 'lobby' ? 0 : 1) - (b.phase === 'lobby' ? 0 : 1) || b.n - a.n);
+  if (open.length) {
+    seen[open[0].code] = Date.now(); LS.set('qmSeen', seen);
+    toast(`Lobby von ${open[0].host || '?'} gefunden`); return connect(open[0].code, false);
+  }
   const v = await ask(`<h2>Keine offene Lobby gefunden</h2><p class="set-note">Erstell eine öffentliche Lobby – andere finden dich dann über „Schnelles Spiel“.</p><div class="modal-actions"><button class="btn btn-big" data-v="create" data-str="1">Öffentliche Lobby erstellen</button><button class="btn btn-alt" data-v="again" data-str="1">Nochmal suchen</button><button class="btn btn-alt btn-sm" data-v="">Abbrechen</button></div>`, 'confirm');
   if (v === 'create') connect(genCode(), true, { public: true });
   else if (v === 'again') quickMatch();
@@ -1060,15 +1069,23 @@ async function syncPublic() {
   if (!(S.isHost && S.state?.settings.public) && S.pub) { S.pub.close(); S.pub = null; return; }
   announce();
 }
+// Host 5 Min ohne Klick/Taste = AFK -> Lobby wird bei „Schnelles Spiel“ nicht angeboten
+let lastInput = Date.now();
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { const was = Date.now() - lastInput > 300e3; lastInput = Date.now(); if (was) announce(); }, true);
 function announce() {
   const s = S.state;
   if (!S.pub || !s || !S.isHost || !s.settings.public) return;
+  if (Date.now() - lastInput > 300e3) return;
   S.pubAt = Date.now();
   S.pub.send({ k: 'ann', code: s.code, host: getMe()?.name || me.name, n: s.players.length, phase: s.phase, ts: Date.now() });
 }
 
 // ================= CHAT =================
-const Chat = { el: null, list: [], open: false, unread: 0, peekT: null };
+const Chat = { el: null, list: [], open: false, unread: 0, peekT: null, muted: new Set(LS.get('muted', [])) };
+function toggleMute(id) {
+  if (Chat.muted.has(id)) Chat.muted.delete(id); else Chat.muted.add(id);
+  LS.set('muted', [...Chat.muted]); renderChat();
+}
 function chatEl() {
   if (Chat.el) return Chat.el;
   const el = document.createElement('div');
@@ -1082,6 +1099,8 @@ function chatEl() {
       <form class="chat-form"><label class="sr" for="chatInput">Nachricht</label><input id="chatInput" class="inp" maxlength="200" placeholder="Nachricht schreiben…" autocomplete="off" enterkeyhint="send"><button class="btn btn-sm" type="submit">Senden</button></form>
     </div>`;
   el.addEventListener('click', e => {
+    const mu = e.target.closest('[data-mute]'); if (mu) { toggleMute(mu.dataset.mute); return; }
+    if (e.target.closest('[data-unmute-all]')) { const ids = new Set(Chat.list.map(m => m.id)); ids.forEach(id => Chat.muted.delete(id)); LS.set('muted', [...Chat.muted]); renderChat(); return; }
     const b = e.target.closest('[data-chat]'); if (!b) return;
     setChatOpen(b.dataset.chat === 'toggle' ? !Chat.open : false);
   });
@@ -1112,14 +1131,17 @@ function renderChatChrome() {
 function scrollChat() { const l = Chat.el?.querySelector('.chat-log'); if (l) l.scrollTop = l.scrollHeight; }
 function renderChat() {
   const el = Chat.el; if (!el) return;
-  el.querySelector('.chat-log').innerHTML = Chat.list.length
-    ? Chat.list.map(m => `<div class="msg ${m.id === me.id ? 'mine' : ''}"><span class="who">${esc(m.av)} ${esc(m.name)}</span><span class="txt">${esc(m.t)}</span></div>`).join('')
-    : '<p class="chat-empty">Noch keine Nachrichten – sag Hallo!</p>';
+  const vis = Chat.list.filter(m => !Chat.muted.has(m.id));
+  const mutedHere = new Set(Chat.list.filter(m => Chat.muted.has(m.id)).map(m => m.id)).size;
+  el.querySelector('.chat-log').innerHTML = (vis.length
+    ? vis.map(m => `<div class="msg ${m.id === me.id ? 'mine' : ''}"><span class="who">${esc(m.av)} ${esc(m.name)}${m.id !== me.id ? ` <button class="mute" data-mute="${esc(m.id)}" aria-label="${esc(m.name)} stummschalten" title="Stummschalten">stumm</button>` : ''}</span><span class="txt">${esc(m.t)}</span></div>`).join('')
+    : '<p class="chat-empty">Noch keine Nachrichten – sag Hallo!</p>')
+    + (mutedHere ? `<button class="unmute" data-unmute-all>${mutedHere} stummgeschaltet · aufheben</button>` : '');
   scrollChat(); renderChatChrome();
 }
 function sendChat(t) {
   t = String(t || '').trim().slice(0, 200);
-  if (!t || !S.net) return false;
+  if (!t || !S.net || !S.state?.settings.chat) return false;
   if (Date.now() - (S.chatAt || 0) < 700) { toast('Nicht so schnell'); return false; }
   S.chatAt = Date.now();
   const mp = getMe();
@@ -1131,15 +1153,15 @@ function addChat(m, own = false) {
   if (!m || typeof m.t !== 'string') return;
   const key = m.id + ':' + m.ts;
   if (Chat.list.some(x => x.id + ':' + x.ts === key)) return;
-  Chat.list.push({ id: String(m.id), name: String(m.name || '?').slice(0, 16), av: String(m.av || '').slice(0, 8), t: m.t.slice(0, 200), ts: +m.ts || Date.now() });
+  Chat.list.push({ id: String(m.id), name: E.clean(m.name), av: String(m.av || '').slice(0, 8), t: E.filterText(m.t.slice(0, 200)), ts: +m.ts || Date.now() });
   if (Chat.list.length > 60) Chat.list.shift();
   if (S.code) LS.set('chat.' + S.code, Chat.list);
-  if (!own) {
+  if (!own && !Chat.muted.has(String(m.id))) {
     Snd.play('pop');
     if (Chat.el?.classList.contains('floating') && !Chat.open) {
       Chat.unread++;
       const p = Chat.el.querySelector('.chat-peek');
-      p.innerHTML = `<b>${esc(m.name)}:</b> ${esc(m.t)}`; p.hidden = false;
+      p.innerHTML = `<b>${esc(E.clean(m.name))}:</b> ${esc(E.filterText(m.t))}`; p.hidden = false;
       clearTimeout(Chat.peekT); Chat.peekT = setTimeout(() => { p.hidden = true; }, 4500);
     }
   }

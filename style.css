@@ -305,15 +305,15 @@ button{font:inherit;color:inherit}
 
 /* Cartoon */
 [data-theme=cartoon] .card{border:4.5em solid var(--ink);border-radius:13em;box-shadow:4em 4em 0 var(--ink)}
-[data-theme=cartoon] .card .mid{width:68%;height:60%;background:#fff;border:3.5em solid var(--ink);border-radius:50% 42% 55% 45%;transform:rotate(10deg)}
-[data-theme=cartoon] .card .sym{color:var(--cc);-webkit-text-stroke:calc(var(--u)*2.6) var(--ink);paint-order:stroke fill;font-family:'Lilita One';font-size:52em;transform:rotate(-10deg)}
+[data-theme=cartoon] .card .mid{width:70%;height:50%;background:#fff;border:3.5em solid var(--ink);border-radius:24%;transform:rotate(-6deg);box-shadow:3em 3em 0 var(--ink)}
+[data-theme=cartoon] .card .sym{color:var(--cc);-webkit-text-stroke:calc(var(--u)*2.6) var(--ink);paint-order:stroke fill;font-family:'Lilita One';font-size:52em;transform:rotate(6deg)}
 [data-theme=cartoon] .card .sym svg{color:var(--ink);width:calc(var(--cw,80px)*.5);height:calc(var(--cw,80px)*.5)}
 [data-theme=cartoon] .card .cn{color:#fff;-webkit-text-stroke:calc(var(--u)*1.6) var(--ink);paint-order:stroke fill;font-family:'Lilita One';font-size:17em}
 [data-theme=cartoon] .card .cn svg{color:#fff;filter:drop-shadow(0 0 1px #000)}
 [data-theme=cartoon] .card .lb{color:#fff;-webkit-text-stroke:calc(var(--u)*1) var(--ink);paint-order:stroke fill;font-family:'Lilita One';font-weight:400;font-size:11em}
 [data-theme=cartoon] .card.t-w4 .sym,[data-theme=cartoon] .card.t-w10 .sym{font-size:38em}
 [data-theme=cartoon] .card.t-d2 .sym{font-size:42em}
-[data-theme=cartoon] .c-w .mid{background:transparent;border:none;width:72%;height:56%}
+[data-theme=cartoon] .c-w .mid{background:transparent;border:none;box-shadow:none;width:72%;height:56%}
 [data-theme=cartoon] .c-w .quad{gap:4em;transform:rotate(-10deg)}
 [data-theme=cartoon] .c-w .quad i{border:3em solid #fff}
 [data-theme=cartoon] .quad i:nth-child(1){background:var(--r);border-radius:50% 10% 50% 50%}
@@ -475,3 +475,7 @@ body.ingame #toasts{top:auto;bottom:calc(var(--toast-b,250px))}
 .chat.floating .chat-log{flex:1}
 .chat.floating.open .chat-panel{display:flex;animation:popIn .2s ease-out}
 .chat.floating.open .chat-fab,.chat.floating.open .chat-peek{display:none}
+
+.mute{margin-left:6px;border:none;background:transparent;color:var(--panel-muted);font:inherit;font-size:11px;font-weight:900;text-decoration:underline;cursor:pointer;padding:0;opacity:.7}
+.mute:hover{opacity:1;color:var(--danger)}
+.unmute{align-self:center;border:none;background:transparent;color:var(--panel-muted);font:inherit;font-size:12px;font-weight:900;text-decoration:underline;cursor:pointer}
