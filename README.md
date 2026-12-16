@@ -1,6 +1,6 @@
 # 🃏 ONU – Online-Kartenspiel für 2–8 Spieler
 
-**▶️ Jetzt spielen: [elhemsho.itch.io/onu](https://elhemsho.itch.io/onu)**
+**▶️ Jetzt spielen: [hennesonu.netlify.app](https://hennesonu.netlify.app/)** · auch auf [itch.io](https://elhemsho.itch.io/onu)
 
 ![ONU Hauptmenü](docs/screenshot.png)
 
@@ -22,7 +22,7 @@ ONU ist ein Online-Multiplayer-Kartenspiel im Browser: Lobby erstellen, Code tei
 |---|---|
 | Frontend | HTML, CSS, Vanilla JavaScript (ES-Module) |
 | Netzwerk | Supabase Realtime Broadcast (nur Realtime, keine Datenbank-Tabellen) |
-| Hosting | itch.io, Netlify |
+| Hosting | Netlify, itch.io |
 
 ### Wie der Multiplayer funktioniert
 
