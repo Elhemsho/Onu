@@ -2,8 +2,13 @@ import * as E from './engine.js';
 
 // ================= KONFIG =================
 const CFG = {
-  url: 'https://dgheduchsrrrfivhuidx.supabase.co',
-  key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnaGVkdWNoc3JycmZpdmh1aWR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4NDczMDAsImV4cCI6MjExMjQyMzMwMH0.5XByaE6L1KpCbLbbrsIlnI7Ii3Bf0NZnaAiYoUfmv7o',
+  // Läuft jetzt über das Supabase-Projekt von Wordle (nur Realtime, an Wordle ändert sich nichts).
+  // Zurück zum eigenen ONU-Projekt: die zwei neuen Zeilen löschen und die zwei alten wieder einkommentieren.
+  // ALT (eigenes ONU-Projekt):
+  // url: 'https://dgheduchsrrrfivhuidx.supabase.co',
+  // key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRnaGVkdWNoc3JycmZpdmh1aWR4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4NDczMDAsImV4cCI6MjExMjQyMzMwMH0.5XByaE6L1KpCbLbbrsIlnI7Ii3Bf0NZnaAiYoUfmv7o',
+  url: 'https://nhlkpscafaevbemeqyzc.supabase.co',
+  key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5obGtwc2NhZmFldmJlbWVxeXpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyNTY1MTYsImV4cCI6MjA4ODgzMjUxNn0.ywXf2afjo9XN1eMEEZLmb10638VEhu8Dmdo5qF5ctnw',
 };
 const PARAMS = new URLSearchParams(location.search);
 const LOCAL = PARAMS.has('local');
